@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Steam Auto Profile</title>
+  <link rel="stylesheet" href="https://community.akamai.steamstatic.com/public/shared/css/motiva_sans.css?v=G517uopaUy8x&l=english&_cdn=akamai" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body class="DefaultTheme">
+  <!-- КОМПАКТНАЯ СЛУЖЕБНАЯ ШАПКА НАД ПРОФИЛЕМ -->
+  <header class="app-bar">
+    <div class="app-bar-left">
+      <button id="btn-back-hub" class="app-bar-btn hidden">← Примеры профилей</button>
+      <span class="app-brand">STEAM AUTO PROFILE</span>
+    </div>
+
+    <!-- Вкладки категорий с всплывающим превью примера при наведении -->
+    <nav id="preset-switcher" class="app-tabs hidden"></nav>
+
+    <div class="app-bar-right">
+      <span id="health-dot" class="health-dot" title="FFmpeg"></span>
+      <button id="btn-open-profile-import" class="app-bar-btn hidden" title="Импортировать данные и фон со своего профиля Steam">
+        Импорт профиля
+      </button>
+      <button id="btn-theme-toggle" class="app-bar-btn hidden" title="Переключить тему профиля Steam">
+        Тема: Прозрачная (Dying Light)
+      </button>
+      <div class="popover-anchor">
+        <button id="btn-settings-toggle" class="app-icon-btn hidden" title="Настройки экспорта">⚙</button>
+        <div id="settings-popover" class="steam-popover hidden">
+          <div class="pop-title">Настройки сборки</div>
+          <div class="pop-grid">
+            <label>
+              <span>Формат</span>
+              <select id="select-format">
+                <option value="auto">Авто (PNG / GIF)</option>
+                <option value="gif">Всегда GIF</option>
+                <option value="png">Всегда PNG</option>
+              </select>
+            </label>
+            <label>
+              <span>FPS GIF</span>
+              <input type="number" id="num-fps" min="8" max="50" value="25" />
+            </label>
+            <label>
+              <span>Макс. вес (МБ)</span>
+              <input type="number" id="num-max-mb" min="1" max="8" step="0.1" value="4.9" />
+            </label>
+            <label id="wrap-workshop-w" class="hidden">
+              <span>Ширина полосы</span>
+              <input type="number" id="num-workshop-w" min="100" max="200" step="2" value="150" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="render-btn-wrap">
+        <button id="btn-render" class="btn-export-green hidden">
+          Собрать для Steam
+        </button>
+        <div id="render-mini-status" class="render-mini-status hidden" title="Открыть окно сборки">
+          <div class="mini-prog-track"><div id="mini-prog-fill" class="mini-prog-fill"></div></div>
+          <span id="mini-prog-text">0%</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ВСПЛЫВАЮЩЕЕ ПРЕВЬЮ ПРИ НАВЕДЕНИИ НА ВКЛАДКУ КАТЕГОРИИ -->
+  <div id="tab-hover-preview" class="tab-hover-preview hidden"></div>
+
+  <!-- МИНИМАЛИСТИЧНЫЙ HUB -->
+  <main id="hub-view" class="hub-view">
+    <canvas id="hub-fluid-canvas" class="hub-fluid-canvas"></canvas>
+    <div class="hub-inner">
+      <div class="hub-head">
+        <h1>Выберите витрину профиля</h1>
+        <label class="skip-check">
+          <input type="checkbox" id="chk-skip-hub" />
+          <span>Сразу открывать профиль</span>
+        </label>
+      </div>
+      <div id="hub-cards" class="hub-grid"></div>
+    </div>
+
+    <button id="btn-hub-theme" class="hub-theme-btn" type="button" title="Сменить тему хаба">
+      <img src="/static/assets/themes/miku.png" alt="Miku" class="hub-theme-ico ico-miku" />
+      <img src="/static/assets/themes/teto.png" alt="Teto" class="hub-theme-ico ico-teto" />
+    </button>
+  </main>
+
+  <!-- 1-В-1 КОПИЯ ПРОФИЛЯ STEAM (фон скроллится вместе с профилем как в оригинале!) -->
+  <main id="editor-view" class="profile_page has_profile_background TransparentTheme hidden">
+    <!-- ФОН НА ВЕСЬ ПРОФИЛЬ С СОХРАНЕНИЕМ ПРОПОРЦИЙ -->
+    <div class="profile_full_bg" id="bg-backdrop">
+      <img id="bg-img-el" class="bg-media hidden" alt="" />
+      <video id="bg-video-el" class="bg-media hidden" autoplay loop muted playsinline></video>
+      <div class="profile_bg_bottom_fade"></div>
+    </div>
+
+    <!-- ШАПКА ПРОФИЛЯ STEAM -->
+    <div class="profile_header_bg">
+      <div class="profile_header_bg_texture">
+        <div class="profile_header">
+          <div class="profile_header_content">
+            <div class="playerAvatar profile_header_size online">
+              <div class="playerAvatarAutoSizeInner">
+                <div class="profile_avatar_frame hidden" id="profile-avatar-frame-wrap">
+                  <img id="profile-avatar-frame" alt="" />
+                </div>
+                <img id="profile-avatar-img" class="avatar-real-img hidden" alt="" />
+                <div class="avatar_placeholder" id="profile-avatar-placeholder">STEAM</div>
+              </div>
+            </div>
+
+            <div class="profile_header_centered_col">
+              <div class="profile_header_centered_persona">
+                <div class="persona_name">
+                  <span class="actual_persona_name" id="profile-name">Ваш Профиль</span>
+                </div>
+                <div class="header_real_name">
+                  <span class="header_location" id="profile-location">Редактор витрины профиля</span>
+                </div>
+              </div>
+              <div class="profile_header_summary">
+                <div class="profile_summary" id="profile-summary">
+                  Загрузите фон профиля и добавьте арт/видео. Двигайте мышкой по витрине, колесо — масштаб.
+                </div>
+              </div>
+            </div>
+
+            <div class="profile_header_badgeinfo">
+              <div class="profile_header_badgeinfo_badge_area">
+                <div class="persona_name persona_level">
+                  Уровень <div class="friendPlayerLevel lvl_40" id="profile-level-circle"><span class="friendPlayerLevelNum" id="profile-level-num">42</span></div>
+                </div>
+                <div class="profile_header_badge">
+                  <img id="profile-fav-badge-img" class="favorite_badge_real_img hidden" alt="" />
+                  <div class="favorite_badge_icon_fake" id="profile-fav-badge-fake">★</div>
+                  <div class="favorite_badge_description">
+                    <div class="name" id="profile-fav-badge-name">Steam Profile Studio</div>
+                    <div class="xp" id="profile-fav-badge-xp">100 ед. опыта</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="profile_header_actions">
+                <button id="btn-open-bg-modal" class="btn_profile_action btn_medium">
+                  <span>Изменить фон профиля</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- КОНТЕНТ ПРОФИЛЯ STEAM -->
+    <div class="profile_content has_profile_background">
+      <div class="profile_content_inner">
+        <div class="profile_rightcol">
+          <div class="responsive_status_info">
+            <div class="profile_in_game persona online">
+              <div class="profile_in_game_header">В сети</div>
+            </div>
+          </div>
+
+          <div class="responsive_count_link_area">
+            <div class="profile_awards hidden" id="profile-awards-wrap">
+              <div class="profile_count_link_preview_ctn">
+                <div class="profile_count_link">
+                  <span class="count_link_label">Награды профиля</span>
+                </div>
+                <div class="profile_count_link_preview" id="profile-awards-row"></div>
+              </div>
+            </div>
+
+            <div class="profile_badges">
+              <div class="profile_count_link_preview_ctn">
+                <div class="profile_count_link">
+                  <span class="count_link_label">Значки</span>&nbsp;
+                  <span class="profile_count_link_total" id="profile-badges-count">18</span>
+                </div>
+                <div class="profile_count_link_preview" id="profile-badges-row">
+                  <div class="profile_badges_badge"><div class="fake-badge-ico"></div></div>
+                  <div class="profile_badges_badge"><div class="fake-badge-ico"></div></div>
+                  <div class="profile_badges_badge"><div class="fake-badge-ico"></div></div>
+                  <div class="profile_badges_badge last"><div class="fake-badge-ico"></div></div>
+                  <div style="clear: both;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="profile_item_links" id="profile-counts-list">
+              <div class="profile_count_link">
+                <span class="count_link_label">Игры</span>&nbsp;
+                <span class="profile_count_link_total">142</span>
+              </div>
+              <div class="profile_count_link">
+                <span class="count_link_label">Инвентарь</span>
+              </div>
+              <div class="profile_count_link">
+                <span class="count_link_label">Иллюстрации</span>&nbsp;
+                <span class="profile_count_link_total" id="side-dims-hint">614×600</span>
+              </div>
+              <div class="profile_count_link">
+                <span class="count_link_label">Мастерская</span>&nbsp;
+                <span class="profile_count_link_total">5</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="profile_leftcol">
+          <div class="profile_customization_area">
+            <div class="profile_customization" id="showcase-card">
+              <div class="profile_customization_header">
+                <span id="showcase-title">Витрина иллюстраций</span>
+                <div class="showcase-header-actions">
+                  <div id="comp-mode-tabs" class="steam-seg">
+                    <button data-mode="unified" class="active">Авто-нарезка (1 файл)</button>
+                    <button data-mode="per_slot">Разные файлы</button>
+                  </div>
+                  <button id="btn-fit-overlay" class="showcase-mini-btn" title="Растянуть ровно по границам витрины">
+                    По границам
+                  </button>
+                  <button id="btn-clear-media" class="showcase-mini-btn">Очистить</button>
+                </div>
+              </div>
+
+              <div id="bg-missing-banner" class="bg-missing-banner hidden">
+                <span>Фон профиля не выбран — добавьте его для итоговой экспозиции</span>
+                <button id="btn-banner-pick-bg" class="btn-steam-blue">Выбрать фон Steam</button>
+              </div>
+
+              <div class="profile_customization_block">
+                <div class="showcase-stage" id="showcase-stage">
+                  <canvas id="preview-canvas"></canvas>
+                  <div id="slots-dom-layer" class="slots-dom-layer"></div>
+
+                  <!-- Стартовая область пустой витрины -->
+                  <div id="unified-empty-drop" class="unified-openslot hidden">
+                    <div id="step-bg-block" class="empty-step-card">
+                      <div class="step-badge">Шаг 1</div>
+                      <div class="step-title">Выберите фон профиля Steam</div>
+                      <div class="step-actions">
+                        <button type="button" id="btn-stage-pick-bg" class="btn-steam-blue">
+                          Вставить ссылку / Магазин очков
+                        </button>
+                        <label class="btn_profile_action btn_small">
+                          <span>Загрузить фон с ПК</span>
+                          <input type="file" id="file-stage-bg" accept="image/*,video/*" hidden />
+                        </label>
+                      </div>
+                    </div>
+
+                    <label class="empty-upload-trigger" id="lbl-unified-upload">
+                      <input type="file" id="file-unified-upload" accept="image/*,video/*" hidden />
+                      <span class="steam-pencil-btn" title="Добавить персонажа, видео или GIF">
+                        <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
+                          <path d="M12.146.854a.5.5 0 0 1 .708 0l2.292 2.292a.5.5 0 0 1 0 .708l-9.5 9.5a.5.5 0 0 1-.168.11l-4 1.5a.5.5 0 0 1-.65-.65l1.5-4a.5.5 0 0 1 .11-.168l9.5-9.5zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 3.7 10.007V11h1.5v1.5h1.007L12.793 5.5z"/>
+                        </svg>
+                      </span>
+                      <span id="unified-drop-text" class="unified-drop-hint">
+                        Шаг 2: Перетащите вырезанный PNG, GIF или видео
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="height-resizer" id="height-resizer" title="Потяните вверх или вниз">
+                  <span class="resizer-grip"></span>
+                  <span id="resizer-label">Высота: 500 px</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="profile_customization recent_games_ghost">
+              <div class="profile_customization_header">Недавняя активность</div>
+              <div class="profile_customization_block">
+                <div class="ghost-game">
+                  <div class="ghost-thumb"></div>
+                  <div class="ghost-meta">
+                    <div class="ghost-title">Counter-Strike 2</div>
+                    <div class="ghost-sub">42.5 ч. за последние 2 недели</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="clear: both;"></div>
+      </div>
+    </div>
+
+    <input type="file" id="file-slot-upload" accept="image/*,video/*" hidden />
+
+    <div id="floating-media-bar" class="floating-bar hidden">
+      <div class="fbar-group">
+        <button id="btn-toggle-play" class="fbar-btn hidden">⏸</button>
+        <label class="fbar-ctrl">
+          <span>Масштаб <b id="lbl-scale-pct">100</b>%</span>
+          <input type="range" id="range-active-scale" min="15" max="300" value="100" />
+        </label>
+        <label class="fbar-ctrl" id="wrap-rot-ctrl">
+          <span>Поворот <b id="lbl-rot-deg">0</b>°</span>
+          <input type="range" id="range-active-rot" min="-180" max="180" value="0" />
+        </label>
+        <label class="fbar-ctrl hidden" id="wrap-fit-ctrl">
+          <select id="select-slot-fit">
+            <option value="cover">Cover</option>
+            <option value="contain">Contain</option>
+          </select>
+        </label>
+        <button id="btn-open-fx" class="fbar-btn-text" type="button" title="Тень и внешнее свечение вырезанного слоя">
+          Эффекты
+        </button>
+      </div>
+
+      <div class="fbar-divider hidden" id="fbar-anim-divider"></div>
+
+      <div class="fbar-group hidden" id="fbar-anim-group">
+        <label class="fbar-num">
+          <span>Старт</span>
+          <input type="number" id="num-trim-start" min="0" step="0.1" value="0" />
+        </label>
+        <label class="fbar-num">
+          <span>Конец</span>
+          <input type="number" id="num-trim-end" min="0.1" step="0.1" value="5" />
+        </label>
+        <label class="fbar-ctrl">
+          <select id="select-loop-mode">
+            <option value="direct">Обычный цикл</option>
+            <option value="crossfade">Плавный переход (Кроссфейд)</option>
+            <option value="boomerang">Бумеранг (туда-обратно)</option>
+          </select>
+        </label>
+        <label class="fbar-num hidden" id="wrap-crossfade-sec" title="Длительность плавного перехода между концом и началом (сек)">
+          <span>Плавность</span>
+          <input type="number" id="num-crossfade-sec" min="0.2" max="2.0" step="0.1" value="0.5" />
+        </label>
+        <span id="lbl-media-dur" class="fbar-dur">0.0s</span>
+        <button id="btn-open-loop-finder" class="fbar-loop-btn hidden" title="Автоматически найти зацикленные фрагменты">
+          Найти идеальную петлю
+        </button>
+      </div>
+    </div>
+
+    <!-- ПОПОВЕР АВТОПОИСКА ПЕТЕЛЬ (LOOP FINDER) -->
+    <div id="loop-finder-panel" class="loop-finder-panel hidden">
+      <div class="lf-head">
+        <strong>Автопоиск идеальной петли</strong>
+        <button id="btn-close-loop-finder" class="app-icon-btn">✕</button>
+      </div>
+      <div class="lf-controls">
+        <label class="fbar-num">
+          <span>От (с)</span>
+          <input type="number" id="lf-min-dur" min="0.8" max="12" step="0.5" value="2.0" />
+        </label>
+        <label class="fbar-num">
+          <span>До (с)</span>
+          <input type="number" id="lf-max-dur" min="1.5" max="15" step="0.5" value="6.0" />
+        </label>
+        <button id="btn-run-loop-finder" class="btn-steam-blue">Найти Топ-5</button>
+      </div>
+      <div class="lf-mode-row">
+        <span class="lf-mode-lbl">Режим стыка:</span>
+        <div id="lf-mode-pills" class="steam-seg">
+          <button type="button" data-mode="direct" class="active">Обычный цикл</button>
+          <button type="button" data-mode="crossfade">Плавный переход</button>
+          <button type="button" data-mode="boomerang">Бумеранг</button>
+        </div>
+      </div>
+      <div id="lf-status" class="pop-status">Выберите диапазон длительности и нажмите «Найти Топ-5»</div>
+      <div id="lf-candidates-list" class="lf-candidates-list"></div>
+    </div>
+
+    <!-- ПОПОВЕР ЭФФЕКТОВ СЛОЯ (ТЕНЬ И СВЕЧЕНИЕ) -->
+    <div id="fx-popover" class="fx-popover hidden">
+      <div class="lf-head">
+        <strong>Эффекты вырезанного слоя</strong>
+        <button id="btn-close-fx" class="app-icon-btn" type="button">✕</button>
+      </div>
+      <div class="fx-row">
+        <label class="fx-ctrl">
+          <span>Мягкая тень <b id="lbl-fx-shadow">0</b> px</span>
+          <input type="range" id="range-fx-shadow" min="0" max="32" step="1" value="0" />
+        </label>
+        <input type="color" id="color-fx-shadow" value="#000000" title="Цвет тени" />
+      </div>
+      <div class="fx-row">
+        <label class="fx-ctrl">
+          <span>Внешнее свечение <b id="lbl-fx-glow">0</b> px</span>
+          <input type="range" id="range-fx-glow" min="0" max="32" step="1" value="0" />
+        </label>
+        <input type="color" id="color-fx-glow" value="#67c1f5" title="Цвет свечения" />
+      </div>
+      <div class="fx-foot">
+        <span class="pop-status">Работает для PNG / GIF / видео с альфа-каналом</span>
+        <button id="btn-reset-fx" class="btn_profile_action btn_small" type="button"><span>Сбросить</span></button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ПОЛНОЦЕННОЕ МОДАЛЬНОЕ ОКНО ВЫБОРА ФОНА ПО ЦЕНТРУ С РАЗМЫТИЕМ -->
+  <div id="bg-modal" class="modal-backdrop modal-blur hidden">
+    <div class="modal-card modal-bg-card">
+      <div class="modal-head">
+        <strong>Выбор фона профиля Steam</strong>
+        <button id="btn-close-bg-modal" class="app-icon-btn">✕</button>
+      </div>
+      <div class="modal-body bg-modal-body">
+        <div class="pop-row">
+          <input
+            type="text"
+            id="input-bg-query"
+            placeholder="Вставьте ссылку на профиль Steam, Торговую площадку (753), Магазин очков или прямой URL"
+          />
+          <button id="btn-fetch-bg" class="btn-steam-blue">Показать</button>
+        </div>
+
+        <div class="bg-modal-toolbar">
+          <label class="btn_profile_action btn_small">
+            <span>Выбрать файл с ПК</span>
+            <input type="file" id="file-bg-upload" accept="image/*,video/*" hidden />
+          </label>
+          <button id="btn-load-points-gallery" class="btn_profile_action btn_small">
+            <span>Каталог Магазина очков</span>
+          </button>
+          <button id="btn-clear-bg" class="btn_profile_action btn_small hidden">
+            <span>Убрать фон</span>
+          </button>
+          <span id="bg-status" class="pop-status">Загрузите фон, чтобы увидеть превью перед применением</span>
+        </div>
+
+        <div id="points-gallery-panel" class="points-gallery-panel hidden">
+          <div class="points-search-row">
+            <input
+              type="text"
+              id="input-points-search"
+              placeholder="Игра, название фона или AppID (напр. Cyberpunk, Dying Light, 1091500)"
+            />
+            <label class="pop-check points-anim-chk" title="Показывать только анимированные фоны">
+              <input type="checkbox" id="chk-points-anim-only" />
+              <span>Только аним.</span>
+            </label>
+            <button id="btn-points-search" class="btn-steam-blue">Найти</button>
+          </div>
+          <div id="points-gallery-status" class="pop-status"></div>
+          <div id="points-gallery" class="points-gallery"></div>
+          <div class="points-more-wrap">
+            <button id="btn-points-more" class="btn_profile_action btn_small hidden">
+              <span>Загрузить ещё</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- БОЛЬШОЕ ПРЕВЬЮ ФОНА ДО ПРИМЕНЕНИЯ -->
+        <div class="bg-preview-stage" id="bg-preview-stage">
+          <div id="bg-preview-empty" class="bg-preview-empty">
+            Здесь появится предпросмотр фона профиля
+          </div>
+          <img id="bg-preview-img" class="hidden" alt="Предпросмотр фона" />
+          <video id="bg-preview-video" class="hidden" autoplay loop muted playsinline></video>
+        </div>
+
+        <div class="bg-modal-footer">
+          <div class="bg-modal-info" id="bg-preview-meta"></div>
+          <div class="bg-modal-btns">
+            <button id="btn-cancel-bg-modal" class="btn_profile_action btn_medium"><span>Отмена</span></button>
+            <button id="btn-apply-bg-modal" class="btn-export-green" disabled>Применить фон на профиль</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ПЛАВНАЯ МОДАЛКА ИМПОРТА СВОЕГО ПРОФИЛЯ STEAM ПРИ ВХОДЕ В РЕДАКТОР -->
+  <div id="profile-import-modal" class="modal-backdrop modal-blur modal-animate hidden">
+    <div class="modal-card modal-profile-card">
+      <div class="modal-head">
+        <strong>Импортировать свой профиль Steam</strong>
+        <button id="btn-close-import-modal" class="app-icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="import-desc">
+          Вставьте ссылку на свой профиль Steam (или свой SteamID / ник из ссылки <code>/id/...</code>).
+          Мы подтянем аватарку, рамку, описание, уровень, значки, счётчики и текущий фон профиля — чтобы вы сразу видели итоговый результат на своём профиле.
+        </p>
+        <div class="pop-row">
+          <input
+            type="text"
+            id="input-profile-url"
+            placeholder="https://steamcommunity.com/id/... или /profiles/..."
+          />
+          <button id="btn-do-profile-import" class="btn-export-green">Импортировать</button>
+        </div>
+        <div id="import-profile-status" class="pop-status">Профиль должен быть открытым (публичным)</div>
+        <div class="bg-modal-footer">
+          <label class="skip-check">
+            <input type="checkbox" id="chk-no-import-prompt" />
+            <span>Больше не показывать автоматически</span>
+          </label>
+          <button id="btn-skip-profile-import" class="btn_profile_action btn_medium">
+            <span>Пропустить</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛКА УТОЧНЕНИЯ ПАПКИ ПЕРЕД СБОРКОЙ -->
+  <div id="save-dir-modal" class="modal-backdrop modal-blur modal-animate hidden">
+    <div class="modal-card modal-profile-card">
+      <div class="modal-head">
+        <strong>Куда сохранить готовые файлы?</strong>
+        <button id="btn-close-save-modal" class="app-icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="pop-row">
+          <input type="text" id="input-save-dir" placeholder="Путь к папке на диске" />
+          <button id="btn-browse-save-dir" class="btn_profile_action btn_medium"><span>Обзор...</span></button>
+        </div>
+        <div class="bg-modal-footer">
+          <span class="pop-status">Файлы и README с командой сохранятся в эту папку</span>
+          <div class="bg-modal-btns">
+            <button id="btn-cancel-save-modal" class="btn_profile_action btn_medium"><span>Отмена</span></button>
+            <button id="btn-confirm-render" class="btn-export-green">Начать сборку</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL EXPORT -->
+  <div id="export-modal" class="modal-backdrop modal-blur hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong id="modal-title">Сборка для Steam</strong>
+        <button id="btn-close-modal" class="app-icon-btn">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

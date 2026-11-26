@@ -1,0 +1,9 @@
+workspace/
+output/
+__pycache__/
+*.pyc
+*.log
+.venv/
+.pytest_cache/
+.DS_Store
+Thumbs.db
