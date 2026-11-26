@@ -488,11 +488,13 @@ def _encode_slot_to_gif(
 
     trim_static = "trim=duration=0.2,setpts=PTS-STARTPTS," if is_static_source else ""
     new_opt = ":new=1" if new_palette_per_frame else ""
+    # diff_mode=rectangle при new=1 (покадровая LCT) вызывает рассинхрон палитр и мигание блоков в FFmpeg
+    diff_opt = "none" if new_palette_per_frame else "rectangle"
     full_fc = (
         f"{filter_complex};"
         f"[{map_label}]{trim_static}{scale_expr}fps={fps},split=2[g_a][g_b];"
         f"[g_a]palettegen=stats_mode={stats_mode}:max_colors={max_colors}[pal];"
-        f"[g_b][pal]paletteuse=dither={dither}{new_opt}:diff_mode=rectangle[gifout]"
+        f"[g_b][pal]paletteuse=dither={dither}{new_opt}:diff_mode={diff_opt}[gifout]"
     )
     args = [
         *source_video_or_filter_args,
