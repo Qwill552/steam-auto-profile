@@ -209,23 +209,143 @@ async def _resolve_points_shop_reward(
 
     d = defs[0]
     appid = d.get("appid")
+    item_class = int(d.get("community_item_class") or 0)
     cid = d.get("community_item_data", {}) or {}
     title = cid.get("item_title") or cid.get("item_name") or f"Reward {defid}"
 
+    # Для анимированных аватаров (15) и рамок (14) анимация лежит в item_image_small (GIF/APNG),
+    # а item_image_large — статичный постер. Для фонов (3) — в item_movie_mp4/webm или item_image_large.
+    if item_class in (14, 15):
+        keys = (
+            ("item_movie_mp4", "item_movie_webm", "item_image_small", "item_image_large")
+            if cid.get("animated")
+            else ("item_image_large", "item_image_small", "item_movie_mp4", "item_movie_webm")
+        )
+    else:
+        keys = ("item_movie_mp4", "item_movie_webm", "item_image_large", "item_image_small")
+
     urls: List[str] = []
-    for key in ("item_movie_mp4", "item_movie_webm", "item_image_large"):
+    for key in keys:
         val = cid.get(key)
         if val:
             urls.extend(_build_item_cdn_candidates(appid, val))
 
     if not urls:
-        raise ValueError("У выбранного предмета Магазина очков нет файла фона")
+        raise ValueError("У выбранного предмета Магазина очков нет медиафайла")
 
+    resolved_type = (
+        "frame" if item_class == 14 else ("avatar" if item_class == 15 else "background")
+    )
     return {
         "title": title,
         "urls": urls,
+        "item_class": item_class,
+        "resolved_type": resolved_type,
         "source_type": "steam_points_animated" if cid.get("animated") else "steam_points_static",
     }
+
+
+def _extract_profile_avatar_urls(body: str) -> tuple[str, str]:
+    """Извлекает ссылки на аватар и рамку аватара из HTML профиля Steam."""
+    avatar_url = ""
+    avatar_frame_url = ""
+    ava_block = re.search(
+        r'<div class="playerAvatar profile_header_size.*?<div class="playerAvatarAutoSizeInner">(.*?)</div>\s*</div>',
+        body,
+        re.S,
+    )
+    if ava_block:
+        inner = ava_block.group(1)
+        frame_m = re.search(r'<div class="profile_avatar_frame">(.*?)</div>', inner, re.S)
+        if frame_m:
+            f_imgs = re.findall(r'<img[^>]+src="([^"]+)"', frame_m.group(1))
+            if f_imgs:
+                avatar_frame_url = html.unescape(f_imgs[-1])
+            inner_wo_frame = inner.replace(frame_m.group(0), "")
+        else:
+            inner_wo_frame = inner
+        a_sources = re.findall(r'<source[^>]+src="([^"]+)"', inner_wo_frame, re.I)
+        a_imgs = re.findall(r'(?:src|srcset)="([^"\s]+)"', inner_wo_frame)
+        if a_sources:
+            avatar_url = html.unescape(a_sources[0])
+        elif a_imgs:
+            avatar_url = html.unescape(a_imgs[-1])
+    return avatar_url, avatar_frame_url
+
+
+async def _resolve_profile_avatar_url(
+    client: httpx.AsyncClient, url: str, item_type: str
+) -> Dict[str, Any]:
+    resp = await client.get(url, follow_redirects=True, timeout=20.0)
+    if resp.status_code != 200:
+        raise ValueError(f"Steam вернул статус {resp.status_code} для профиля")
+
+    body = resp.text
+    name_m = re.search(r'<span class="actual_persona_name">(.*?)</span>', body, re.S)
+    persona_name = html.unescape(name_m.group(1)).strip() if name_m else "Steam Профиль"
+
+    avatar_url, avatar_frame_url = _extract_profile_avatar_urls(body)
+    if item_type == "frame":
+        if not avatar_frame_url:
+            raise ValueError("На этом профиле Steam не надета рамка аватара (либо профиль скрыт).")
+        return {
+            "title": f"Рамка {persona_name}",
+            "urls": [avatar_frame_url],
+            "source_type": "steam_profile_frame",
+            "resolved_type": "frame",
+        }
+
+    if not avatar_url:
+        raise ValueError("На этом профиле Steam не найден аватар (либо профиль скрыт).")
+    return {
+        "title": f"Аватар {persona_name}",
+        "urls": [avatar_url],
+        "source_type": "steam_profile_avatar",
+        "resolved_type": "avatar",
+    }
+
+
+async def fetch_steam_avatar_asset(
+    query: str, item_type: str, cache_dir: Path
+) -> Dict[str, Any]:
+    """Скачивает аватар или рамку аватара Steam (профиль, Магазин очков или прямой URL)."""
+    raw = query.strip()
+    if not raw:
+        raise ValueError("Введите ссылку на профиль Steam, Магазин очков или прямой URL.")
+
+    norm_type = "frame" if item_type == "frame" else "avatar"
+    headers = {"User-Agent": USER_AGENT, "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8"}
+
+    async with httpx.AsyncClient(headers=headers) as client:
+        reward_match = re.search(r"store\.steampowered\.com/points/shop/.*/reward/(\d+)", raw, re.I)
+        if not reward_match and raw.isdigit():
+            reward_match = re.match(r"^(\d+)$", raw)
+
+        if reward_match:
+            resolved = await _resolve_points_shop_reward(client, reward_match.group(1))
+        elif re.search(r"steamcommunity\.com/(?:id|profiles)/", raw, re.I):
+            resolved = await _resolve_profile_avatar_url(client, raw, norm_type)
+        elif raw.startswith("http://") or raw.startswith("https://"):
+            resolved = {
+                "title": "Рамка аватара" if norm_type == "frame" else "Аватар",
+                "urls": [raw],
+                "source_type": "direct_url",
+                "resolved_type": norm_type,
+            }
+        else:
+            raise ValueError(
+                "Не распознан формат ссылки. Вставьте URL профиля Steam, "
+                "Магазина очков (.../reward/12345) или прямую ссылку на изображение/GIF."
+            )
+
+        local_path, final_url = await _download_to_cache(client, resolved["urls"], cache_dir)
+        return {
+            "title": resolved["title"],
+            "source_type": resolved["source_type"],
+            "source_url": final_url,
+            "local_path": local_path,
+            "resolved_type": resolved.get("resolved_type", norm_type),
+        }
 
 
 async def fetch_steam_background(query: str, cache_dir: Path) -> Dict[str, Any]:
@@ -307,26 +427,7 @@ async def fetch_full_profile(query: str, cache_dir: Path) -> Dict[str, Any]:
             summary = html.unescape(re.sub(r"<[^>]+>", "", s_txt)).strip()
 
         # Аватар и рамка аватара
-        avatar_url = ""
-        avatar_frame_url = ""
-        ava_block = re.search(
-            r'<div class="playerAvatar profile_header_size.*?<div class="playerAvatarAutoSizeInner">(.*?)</div>\s*</div>',
-            body,
-            re.S,
-        )
-        if ava_block:
-            inner = ava_block.group(1)
-            frame_m = re.search(r'<div class="profile_avatar_frame">(.*?)</div>', inner, re.S)
-            if frame_m:
-                f_imgs = re.findall(r'<img[^>]+src="([^"]+)"', frame_m.group(1))
-                if f_imgs:
-                    avatar_frame_url = html.unescape(f_imgs[-1])
-                inner_wo_frame = inner.replace(frame_m.group(0), "")
-            else:
-                inner_wo_frame = inner
-            a_imgs = re.findall(r'(?:src|srcset)="([^"\s]+)"', inner_wo_frame)
-            if a_imgs:
-                avatar_url = html.unescape(a_imgs[-1])
+        avatar_url, avatar_frame_url = _extract_profile_avatar_urls(body)
 
         # Уровень
         lvl_m = re.search(r'class="friendPlayerLevel\s+([^"]+)"[^>]*>\s*<span class="friendPlayerLevelNum">(\d+)</span>', body)
@@ -411,46 +512,236 @@ async def fetch_full_profile(query: str, cache_dir: Path) -> Dict[str, Any]:
 # Кэш каталога Магазина очков (TTL 10 минут)
 _POINTS_CACHE_TTL_SEC = 600.0
 _POINTS_QUERY_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
+_POINTS_SEARCH_LIST_CACHE: Dict[str, tuple[float, List[Dict[str, Any]], List[Dict[str, Any]]]] = {}
 _POINTS_ITEMS_INDEX: Dict[int, Dict[str, Any]] = {}
 
+_CYR_TO_LAT = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo",
+    "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch",
+    "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+}
 
-def _parse_reward_definitions(defs: List[Dict[str, Any]], app_names: Optional[Dict[int, str]] = None) -> List[Dict[str, Any]]:
+
+def _normalize_search_text(text: str) -> str:
+    s = (text or "").lower().replace("ё", "е")
+    s = re.sub(r"[^\w\s]+", " ", s, flags=re.U)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _cyrillic_to_latin_variants(text: str) -> List[str]:
+    """Генерирует латинизированные варианты кириллического запроса для фолбэка поиска игр."""
+    low = (text or "").lower().strip()
+    if not re.search(r"[а-яё]", low):
+        return []
+
+    def _translit(src: str, k_char: str = "k") -> str:
+        s = src
+        s = re.sub(r"ия\b", "ia", s)
+        s = re.sub(r"кс", "x", s)
+        s = re.sub(r"дж", "j", s)
+        out: List[str] = []
+        for ch in s:
+            if ch == "к":
+                out.append(k_char)
+            else:
+                out.append(_CYR_TO_LAT.get(ch, ch))
+        return re.sub(r"\s+", " ", "".join(out)).strip()
+
+    variants = [_translit(low, "k")]
+    if "к" in low:
+        variants.append(_translit(low, "c"))
+    return [v for v in dict.fromkeys(variants) if v and v != low]
+
+
+def _detect_extra_steam_languages(query: str) -> List[str]:
+    """Подбирает вероятные языки Steam по алфавиту запроса (если RU/EN не дали результатов)."""
+    if re.search(r"[\u3040-\u30ff]", query):
+        return ["japanese"]
+    if re.search(r"[\u4e00-\u9fff]", query):
+        return ["schinese", "tchinese", "japanese"]
+    if re.search(r"[\uac00-\ud7af]", query):
+        return ["koreana"]
+    if re.search(r"[іїєґІЇЄҐ]", query):
+        return ["ukrainian"]
+    return ["polish", "german", "french", "spanish"]
+
+
+POINTS_CLASS_BY_TYPE: Dict[str, int] = {
+    "background": 3,
+    "frame": 14,
+    "avatar": 15,
+}
+
+
+def _parse_reward_definitions(
+    defs: List[Dict[str, Any]],
+    app_names: Optional[Dict[int, str]] = None,
+    item_class: int = 3,
+) -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
     app_names = app_names or {}
     for d in defs:
+        # 3=фоны профиля, 14=рамки аватаров, 15=аватары
+        if int(d.get("community_item_class") or 0) != item_class:
+            continue
         cid = d.get("community_item_data", {}) or {}
         appid = d.get("appid")
         defid = d.get("defid")
-        media = cid.get("item_movie_mp4") or cid.get("item_movie_webm") or cid.get("item_image_large")
-        thumb = cid.get("item_image_large") or media
+        if item_class == 3:
+            media = cid.get("item_movie_mp4") or cid.get("item_movie_webm") or cid.get("item_image_large")
+            thumb = cid.get("item_image_large") or media
+        else:
+            # У анимированных аватаров (15) и рамок (14) анимация лежит в item_image_small (GIF/APNG)
+            if cid.get("animated"):
+                media = (
+                    cid.get("item_movie_mp4")
+                    or cid.get("item_movie_webm")
+                    or cid.get("item_image_small")
+                    or cid.get("item_image_large")
+                )
+            else:
+                media = cid.get("item_image_large") or cid.get("item_image_small")
+            thumb = cid.get("item_image_large") or cid.get("item_image_small") or media
+
         if not media or not appid or not defid:
             continue
+        loc_title = (cid.get("item_title") or "").strip()
+        eng_title = (cid.get("item_name") or "").strip()
+        title = loc_title or eng_title or f"Item {defid}"
         item = {
             "defid": int(defid),
             "appid": int(appid),
+            "item_class": item_class,
             "game_name": app_names.get(int(appid), ""),
-            "title": cid.get("item_title") or cid.get("item_name") or f"Background {defid}",
+            "title": title,
+            "english_title": eng_title or title,
             "animated": bool(cid.get("animated")),
             "point_cost": int(d.get("point_cost") or 0),
             "media_url": f"{CDN_PREFIX_SHARED}/{appid}/{media.lstrip('/')}",
             "thumb_url": f"{CDN_PREFIX_SHARED}/{appid}/{thumb.lstrip('/')}",
         }
+        prev = _POINTS_ITEMS_INDEX.get(int(defid))
+        if prev:
+            if not item["game_name"] and prev.get("game_name"):
+                item["game_name"] = prev["game_name"]
+            # Сохраняем русское/локализованное название если повторно пришло на другом языке
+            if re.search(r"[а-яёА-ЯЁ]", prev.get("title", "")) and not re.search(r"[а-яёА-ЯЁ]", item["title"]):
+                item["title"] = prev["title"]
         _POINTS_ITEMS_INDEX[int(defid)] = item
         items.append(item)
     return items
 
 
-async def search_points_shop_backgrounds(
+async def _query_reward_items(
+    client: httpx.AsyncClient,
+    *,
+    item_class: int = 3,
+    count: int = 50,
+    language: str = "russian",
+    cursor: str = "",
+    search_term: str = "",
+    appids: Optional[List[int]] = None,
+) -> tuple[List[Dict[str, Any]], str, int, int]:
+    params: Dict[str, Any] = {
+        "count": count,
+        "community_item_classes[0]": item_class,
+        "language": language,
+    }
+    if cursor:
+        params["cursor"] = cursor
+    if search_term:
+        params["search_term"] = search_term
+    if appids:
+        for idx, aid in enumerate(appids):
+            params[f"appids[{idx}]"] = aid
+
+    try:
+        resp = await client.get(
+            "https://api.steampowered.com/ILoyaltyRewardsService/QueryRewardItems/v1/",
+            params=params,
+        )
+        if resp.status_code != 200:
+            return [], "", 0, 0
+        rjson = resp.json().get("response", {}) or {}
+        raw_defs = rjson.get("definitions", []) or []
+        raw_next = rjson.get("next_cursor") or ""
+        next_cur = raw_next if (len(raw_defs) >= count and raw_next != cursor) else ""
+        total = int(rjson.get("total_count") or len(raw_defs))
+        return raw_defs, next_cur, total, len(raw_defs)
+    except Exception:  # noqa: BLE001
+        return [], "", 0, 0
+
+
+async def _storesearch_appids(client: httpx.AsyncClient, term: str) -> Dict[int, str]:
+    app_names: Dict[int, str] = {}
+    try:
+        s_resp = await client.get(
+            f"https://store.steampowered.com/api/storesearch/?term={quote_plus(term)}&l=russian&cc=US"
+        )
+        if s_resp.status_code == 200:
+            for g in (s_resp.json().get("items") or [])[:6]:
+                gid = g.get("id")
+                gname = (g.get("name") or "").strip()
+                if gid:
+                    app_names[int(gid)] = gname
+    except Exception:  # noqa: BLE001
+        pass
+    return app_names
+
+
+def _score_background_item(
+    item: Dict[str, Any],
+    norm_q: str,
+    tokens: List[str],
+    direct_hit_ids: set[int],
+    app_rank: Dict[int, int],
+) -> int:
+    title_n = _normalize_search_text(item.get("title", ""))
+    eng_n = _normalize_search_text(item.get("english_title", ""))
+    game_n = _normalize_search_text(item.get("game_name", ""))
+    combined = f"{title_n} {eng_n} {game_n}".strip()
+
+    score = 0
+    if norm_q and (norm_q == title_n or norm_q == eng_n):
+        score += 120
+    elif norm_q and (norm_q in title_n or norm_q in eng_n):
+        score += 80
+
+    if tokens:
+        if all(t in title_n for t in tokens) or all(t in eng_n for t in tokens):
+            score += 55
+        elif all(t in combined for t in tokens):
+            score += 35
+
+    if norm_q and norm_q in game_n:
+        score += 45
+
+    if item["defid"] in direct_hit_ids:
+        score += 20
+
+    if item["appid"] in app_rank:
+        score += max(8, 28 - app_rank[item["appid"]] * 4)
+
+    return score
+
+
+async def search_points_shop_items(
     query: str = "",
     cursor: str = "",
     count: int = 24,
     animated_only: bool = False,
+    item_type: str = "background",
 ) -> Dict[str, Any]:
-    """Поиск и пагинация фонов профиля в Магазине очков Steam с кэшированием."""
+    """Поиск и пагинация предметов Магазина очков Steam (фоны, аватары, рамки) с мультиязычным поиском."""
+    import asyncio
+
+    item_class = POINTS_CLASS_BY_TYPE.get(item_type, 3)
     q = query.strip()
     cur = cursor.strip()
     lim = max(1, min(int(count), 40))
-    cache_key = f"{q.lower()}|{cur}|{lim}|{int(animated_only)}"
+    cache_key = f"{item_class}|{q.lower()}|{cur}|{lim}|{int(animated_only)}"
 
     now = time.monotonic()
     cached = _POINTS_QUERY_CACHE.get(cache_key)
@@ -471,96 +762,166 @@ async def search_points_shop_backgrounds(
 
         if app_match:
             appid = int(app_match.group(1))
-            params: Dict[str, Any] = {
-                "count": lim,
-                "community_item_classes": 3,
-                "language": "russian",
-                "appids[0]": appid,
-            }
-            if cur:
-                params["cursor"] = cur
-            resp = await client.get(
-                "https://api.steampowered.com/ILoyaltyRewardsService/QueryRewardItems/v1/",
-                params=params,
-            )
-            if resp.status_code == 200:
-                rjson = resp.json().get("response", {})
-                items = _parse_reward_definitions(rjson.get("definitions", []))
-                next_cursor = rjson.get("next_cursor") or ""
-                total_count = int(rjson.get("total_count") or len(items))
-
-        elif q:
-            # 2. Поиск игр по названию через Store Search -> получаем AppIDs -> запрашиваем их фоны
-            app_names: Dict[int, str] = {}
-            try:
-                s_resp = await client.get(
-                    f"https://store.steampowered.com/api/storesearch/?term={quote_plus(q)}&l=russian&cc=US"
-                )
-                if s_resp.status_code == 200:
-                    for g in (s_resp.json().get("items") or [])[:6]:
-                        gid = g.get("id")
-                        gname = g.get("name") or ""
-                        if gid:
-                            app_names[int(gid)] = gname
-                            matched_games.append({"appid": int(gid), "name": gname})
-            except Exception:  # noqa: BLE001
-                pass
-
-            if app_names:
-                params = {
-                    "count": 50,
-                    "community_item_classes": 3,
-                    "language": "russian",
-                }
-                if cur:
-                    params["cursor"] = cur
-                for idx, aid in enumerate(app_names.keys()):
-                    params[f"appids[{idx}]"] = aid
-
-                resp = await client.get(
-                    "https://api.steampowered.com/ILoyaltyRewardsService/QueryRewardItems/v1/",
-                    params=params,
-                )
-                if resp.status_code == 200:
-                    rjson = resp.json().get("response", {})
-                    items = _parse_reward_definitions(rjson.get("definitions", []), app_names)
-                    next_cursor = rjson.get("next_cursor") or ""
-                    total_count = int(rjson.get("total_count") or len(items))
-
-            # Дополнительно ищем по уже закэшированным названиям фонов
-            ql = q.lower()
-            seen_ids = {it["defid"] for it in items}
-            for cached_it in _POINTS_ITEMS_INDEX.values():
-                if cached_it["defid"] in seen_ids:
-                    continue
-                if ql in cached_it["title"].lower() or ql in cached_it.get("game_name", "").lower():
-                    items.append(cached_it)
-                    seen_ids.add(cached_it["defid"])
-
-        else:
-            # 3. Общий каталог с пагинацией (если animated_only — подтягиваем до 3 страниц при необходимости)
             scan_cur = cur
             pages_left = 3 if animated_only else 1
             seen_ids: set[int] = set()
+            while pages_left > 0:
+                defs, scan_cur, total_count, _ = await _query_reward_items(
+                    client,
+                    item_class=item_class,
+                    count=50 if animated_only else lim,
+                    language="russian",
+                    cursor=scan_cur,
+                    appids=[appid],
+                )
+                page_items = _parse_reward_definitions(defs, item_class=item_class)
+                next_cursor = scan_cur
+                for it in page_items:
+                    if animated_only and not it["animated"]:
+                        continue
+                    if it["defid"] not in seen_ids:
+                        seen_ids.add(it["defid"])
+                        items.append(it)
+                pages_left -= 1
+                if not scan_cur or len(items) >= lim:
+                    break
+
+        elif q:
+            # 2. Умный текстовый поиск (локализации названий + поиск игр в Store + транслит-фолбэк)
+            list_key = f"{item_class}|{q.lower()}|{int(animated_only)}"
+            offset = 0
+            if cur.startswith("offset:"):
+                try:
+                    offset = max(0, int(cur.split(":", 1)[1]))
+                except ValueError:
+                    offset = 0
+
+            cached_list = _POINTS_SEARCH_LIST_CACHE.get(list_key)
+            if offset > 0 and cached_list and (now - cached_list[0]) < _POINTS_CACHE_TTL_SEC:
+                ranked_all, matched_games = cached_list[1], cached_list[2]
+            else:
+                # Запускаем параллельно: поиск по RU-названиям, EN-названиям и Store Search
+                (ru_res, en_res, app_names) = await asyncio.gather(
+                    _query_reward_items(client, item_class=item_class, count=50, language="russian", search_term=q),
+                    _query_reward_items(client, item_class=item_class, count=50, language="english", search_term=q),
+                    _storesearch_appids(client, q),
+                )
+
+                # Если запрос на кириллице и Store Search не нашёл игр — пробуем латинизацию (напр. "элден ринг" -> "elden ring")
+                translit_defs: List[Dict[str, Any]] = []
+                if not app_names:
+                    for t_query in _cyrillic_to_latin_variants(q)[:2]:
+                        t_apps, t_rew = await asyncio.gather(
+                            _storesearch_appids(client, t_query),
+                            _query_reward_items(client, item_class=item_class, count=30, language="russian", search_term=t_query),
+                        )
+                        for aid, gname in t_apps.items():
+                            app_names.setdefault(aid, gname)
+                        translit_defs.extend(t_rew[0])
+                        if app_names:
+                            break
+
+                # Если по RU/EN не нашлось ничего — пробуем дополнительные локализации Steam (PL/DE/FR/ES/JP/ZH/UA)
+                extra_lang_defs: List[Dict[str, Any]] = []
+                if not ru_res[0] and not en_res[0] and not app_names and not translit_defs:
+                    extra_langs = _detect_extra_steam_languages(q)
+                    extra_results = await asyncio.gather(
+                        *[
+                            _query_reward_items(client, item_class=item_class, count=30, language=lng, search_term=q)
+                            for lng in extra_langs
+                        ]
+                    )
+                    for er in extra_results:
+                        extra_lang_defs.extend(er[0])
+
+                app_items_defs: List[Dict[str, Any]] = []
+                if app_names:
+                    matched_games = [{"appid": aid, "name": gname} for aid, gname in app_names.items()]
+                    app_items_defs, _, _, _ = await _query_reward_items(
+                        client,
+                        item_class=item_class,
+                        count=50,
+                        language="russian",
+                        appids=list(app_names.keys()),
+                    )
+
+                merged: Dict[int, Dict[str, Any]] = {}
+                direct_hit_ids: set[int] = set()
+
+                for raw_list, is_direct in (
+                    (ru_res[0], True),
+                    (en_res[0], False),
+                    (translit_defs, True),
+                    (extra_lang_defs, True),
+                    (app_items_defs, False),
+                ):
+                    for it in _parse_reward_definitions(raw_list, app_names, item_class=item_class):
+                        did = it["defid"]
+                        if is_direct:
+                            direct_hit_ids.add(did)
+                        if did not in merged:
+                            merged[did] = it
+                        else:
+                            # Сохраняем более локализованный title (RU) и заполняем game_name
+                            if re.search(r"[а-яёА-ЯЁ]", it["title"]) and not re.search(r"[а-яёА-ЯЁ]", merged[did]["title"]):
+                                merged[did]["title"] = it["title"]
+                            if it.get("english_title") and not merged[did].get("english_title"):
+                                merged[did]["english_title"] = it["english_title"]
+                            if it.get("game_name") and not merged[did].get("game_name"):
+                                merged[did]["game_name"] = it["game_name"]
+
+                norm_q = _normalize_search_text(q)
+                tokens = [t for t in norm_q.split(" ") if len(t) >= 2]
+                for cached_it in _POINTS_ITEMS_INDEX.values():
+                    if cached_it.get("item_class", 3) != item_class:
+                        continue
+                    did = cached_it["defid"]
+                    if did in merged:
+                        continue
+                    hay = _normalize_search_text(
+                        f"{cached_it.get('title', '')} {cached_it.get('english_title', '')} {cached_it.get('game_name', '')}"
+                    )
+                    if norm_q and (norm_q in hay or (tokens and all(t in hay for t in tokens))):
+                        merged[did] = cached_it
+
+                app_rank = {aid: idx for idx, aid in enumerate(app_names.keys())}
+                ranked_all = list(merged.values())
+                if animated_only:
+                    ranked_all = [it for it in ranked_all if it["animated"]]
+
+                ranked_all.sort(
+                    key=lambda it: (
+                        _score_background_item(it, norm_q, tokens, direct_hit_ids, app_rank),
+                        1 if it["animated"] else 0,
+                        it["point_cost"],
+                    ),
+                    reverse=True,
+                )
+                _POINTS_SEARCH_LIST_CACHE[list_key] = (now, ranked_all, matched_games)
+
+            total_count = len(ranked_all)
+            items = ranked_all[offset : offset + lim]
+            next_cursor = f"offset:{offset + lim}" if (offset + lim) < total_count else ""
+
+        else:
+            # 3. Общий каталог выбранного типа с пагинацией
+            scan_cur = cur
+            pages_left = 5 if animated_only else 1
+            seen_ids = set()
 
             while pages_left > 0:
-                params = {
-                    "count": lim,
-                    "community_item_classes": 3,
-                    "language": "russian",
-                }
-                if scan_cur:
-                    params["cursor"] = scan_cur
-                resp = await client.get(
-                    "https://api.steampowered.com/ILoyaltyRewardsService/QueryRewardItems/v1/",
-                    params=params,
+                defs, scan_cur, page_total, _ = await _query_reward_items(
+                    client,
+                    item_class=item_class,
+                    count=50 if animated_only else lim,
+                    language="russian",
+                    cursor=scan_cur,
                 )
-                if resp.status_code != 200:
+                if not defs:
+                    next_cursor = ""
                     break
-                rjson = resp.json().get("response", {})
-                total_count = int(rjson.get("total_count") or total_count)
-                page_items = _parse_reward_definitions(rjson.get("definitions", []))
-                scan_cur = rjson.get("next_cursor") or ""
+                total_count = page_total or total_count
+                page_items = _parse_reward_definitions(defs, item_class=item_class)
                 next_cursor = scan_cur
 
                 for it in page_items:
@@ -585,6 +946,22 @@ async def search_points_shop_backgrounds(
     }
     _POINTS_QUERY_CACHE[cache_key] = (now, result)
     return result
+
+
+async def search_points_shop_backgrounds(
+    query: str = "",
+    cursor: str = "",
+    count: int = 24,
+    animated_only: bool = False,
+) -> Dict[str, Any]:
+    """Поиск и пагинация ТОЛЬКО фонов профиля в Магазине очков Steam с мультиязычным поиском."""
+    return await search_points_shop_items(
+        query=query,
+        cursor=cursor,
+        count=count,
+        animated_only=animated_only,
+        item_type="background",
+    )
 
 
 async def fetch_featured_backgrounds(count: int = 12) -> List[Dict[str, Any]]:

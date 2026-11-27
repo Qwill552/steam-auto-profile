@@ -98,6 +98,11 @@ class FetchBackgroundRequest(BaseModel):
     query: str
 
 
+class FetchAvatarAssetRequest(BaseModel):
+    query: str
+    item_type: Literal["avatar", "frame"] = "avatar"
+
+
 class OpenFolderRequest(BaseModel):
     path: str
 

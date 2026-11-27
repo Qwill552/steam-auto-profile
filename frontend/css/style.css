@@ -631,6 +631,45 @@ body.hub-theme-teto .hub-theme-ico.ico-miku {
   box-shadow: 0 0 12px rgba(0, 0, 0, 0.6);
 }
 
+.playerAvatar.profile_header_size.is-editable {
+  cursor: pointer;
+}
+
+.avatar-hover-hint {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  background: linear-gradient(180deg, rgba(14, 19, 27, 0.15) 0%, rgba(12, 16, 23, 0.88) 100%);
+  color: #e6f4ff;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.avatar-hover-hint .steam-pencil-btn {
+  width: 20px;
+  height: 20px;
+}
+
+.playerAvatar.profile_header_size.is-editable:hover .avatar-hover-hint,
+.playerAvatar.profile_header_size.is-editable:focus-visible .avatar-hover-hint {
+  opacity: 1;
+}
+
+.playerAvatar.profile_header_size.is-editable:focus-visible {
+  outline: 2px solid #67c1f5;
+  outline-offset: 3px;
+}
+
 .playerAvatar.profile_header_size .playerAvatarAutoSizeInner {
   position: absolute;
   inset: 2px;
@@ -828,6 +867,28 @@ body.hub-theme-teto .hub-theme-ico.ico-miku {
 
 .profile_customization_block { position: relative; border-radius: 5px; padding: 15px 10px 11px 10px; }
 .showcase-stage { position: relative; display: flex; justify-content: center; user-select: none; }
+.showcase-stage.is-dragover-unified {
+  outline: 2px dashed #67c1f5;
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+.showcase-stage.is-dragover-unified::after {
+  content: "Отпустите файл для витрины";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 14px;
+  border-radius: 3px;
+  background: rgba(11, 14, 19, 0.88);
+  border: 1px solid #67c1f5;
+  color: #e6f4ff;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 20;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
 #preview-canvas { display: block; max-width: 100%; cursor: grab; }
 #preview-canvas:active { cursor: grabbing; }
 #preview-canvas.is-waiting-file { cursor: pointer; }
@@ -839,7 +900,7 @@ body.hub-theme-teto .hub-theme-ico.ico-miku {
   display: flex; align-items: center; justify-content: center; transition: border-color 0.12s, background-color 0.12s;
 }
 .steam-openslot.is-empty { background-color: #0b0e13; border: 2px dashed #4e8ec1; }
-.steam-openslot.is-empty:hover, .steam-openslot.dragover { background-color: #111824; border-color: #67c1f5; }
+.steam-openslot.is-empty:hover { background-color: #111824; border-color: #67c1f5; }
 .steam-openslot.is-filled { border: 1px solid rgba(0, 0, 0, 0.65); }
 .steam-openslot.is-filled:hover { border-color: #97c0e3; }
 .steam-openslot.is-filled.active { border: 1px solid #67c1f5; }
@@ -847,6 +908,11 @@ body.hub-theme-teto .hub-theme-ico.ico-miku {
 .steam-openslot.is-workshop.is-unified,
 .steam-openslot.is-workshop.is-filled { border-color: transparent; }
 .steam-openslot.is-workshop.is-filled:hover { border-color: #97c0e3; }
+.steam-openslot.steam-openslot.dragover {
+  background-color: rgba(17, 24, 36, 0.62);
+  border: 2px dashed #67c1f5;
+  box-shadow: inset 0 0 18px rgba(103, 193, 245, 0.25);
+}
 
 .steam-pencil-btn {
   width: 28px; height: 28px; border-radius: 3px; background-color: #549de3; color: #ffffff;
@@ -976,6 +1042,11 @@ input[type="range"] { width: 100%; accent-color: #67c1f5; }
   display: grid;
   place-items: center;
   overflow: hidden;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.bg-preview-stage.dragover {
+  border: 2px dashed #67c1f5;
+  background: #111824;
 }
 
 .bg-preview-stage img,
@@ -1008,10 +1079,74 @@ input[type="range"] { width: 100%; accent-color: #67c1f5; }
 .points-gallery {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-height: 195px; overflow-y: auto;
 }
+.points-gallery.is-square {
+  grid-template-columns: repeat(5, 1fr);
+  max-height: 218px;
+}
 .points-item { position: relative; border: 1px solid rgba(255, 255, 255, 0.1); cursor: pointer; background: #101318; border-radius: 2px; overflow: hidden; }
 .points-item:hover { border-color: #67c1f5; }
+.points-item.selected { border-color: #67c1f5; box-shadow: inset 0 0 0 1px #67c1f5; }
 .points-item img { width: 100%; height: 56px; object-fit: cover; display: block; }
+.points-gallery.is-square .points-item img {
+  height: 86px;
+  object-fit: contain;
+  padding: 6px;
+  background: radial-gradient(circle, #1d2633 0%, #0e1218 100%);
+}
 .points-item span { display: block; font-size: 10px; padding: 3px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ПРЕВЬЮ АВАТАРА + РАМКИ В МОДАЛКЕ */
+.avatar-modal-head-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.avatar-preview-stage {
+  position: relative;
+  min-height: 230px;
+  padding: 26px 24px;
+  background:
+    radial-gradient(circle at 28% 50%, rgba(103, 193, 245, 0.12), transparent 52%),
+    #0d1016;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 34px;
+  flex-wrap: wrap;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.avatar-preview-stage.dragover {
+  border: 2px dashed #67c1f5;
+  background: #111824;
+}
+.avatar-preview-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+}
+.avatar-preview-pill {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.avatar-preview-pill .ap-label {
+  color: #8f98a0;
+  flex-shrink: 0;
+}
+.avatar-preview-pill .ap-val {
+  color: #fff;
+  font-weight: 500;
+  word-break: break-word;
+}
 .points-anim-badge {
   position: absolute; top: 3px; right: 3px; background: rgba(16, 24, 34, 0.86);
   color: #67c1f5; border: 1px solid rgba(103, 193, 245, 0.45);

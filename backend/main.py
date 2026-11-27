@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from .loop_finder import find_best_loops
 from .media_engine import MediaInfo, inspect_media, render_loop_preview_webp, render_showcase
 from .models import (
+    FetchAvatarAssetRequest,
     FetchBackgroundRequest,
     FindLoopsRequest,
     FindLoopsResponse,
@@ -32,8 +33,10 @@ from .models import (
 from .presets import presets_as_dict
 from .steam_fetcher import (
     fetch_full_profile,
+    fetch_steam_avatar_asset,
     fetch_steam_background,
     search_points_shop_backgrounds,
+    search_points_shop_items,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -118,6 +121,20 @@ async def api_upload(file: UploadFile = File(...)) -> dict:
     return _asset_to_dict(info, f"/workspace/uploads/{dest.name}")
 
 
+def _build_fetched_asset_payload(res: dict) -> dict:
+    local_path: Path = res["local_path"]
+    asset_id = local_path.stem
+    info = inspect_media(asset_id, local_path, original_name=res["title"])
+    ASSETS[asset_id] = info
+    payload = _asset_to_dict(info, f"/workspace/cache/{local_path.name}")
+    payload["title"] = res["title"]
+    payload["source_type"] = res["source_type"]
+    payload["source_url"] = res["source_url"]
+    if res.get("resolved_type"):
+        payload["resolved_type"] = res["resolved_type"]
+    return payload
+
+
 @app.post("/api/backgrounds/fetch")
 async def api_fetch_background(req: FetchBackgroundRequest) -> dict:
     try:
@@ -127,15 +144,7 @@ async def api_fetch_background(req: FetchBackgroundRequest) -> dict:
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Ошибка сети при запросе Steam: {exc}") from exc
 
-    local_path: Path = res["local_path"]
-    asset_id = local_path.stem
-    info = inspect_media(asset_id, local_path, original_name=res["title"])
-    ASSETS[asset_id] = info
-    payload = _asset_to_dict(info, f"/workspace/cache/{local_path.name}")
-    payload["title"] = res["title"]
-    payload["source_type"] = res["source_type"]
-    payload["source_url"] = res["source_url"]
-    return payload
+    return _build_fetched_asset_payload(res)
 
 
 @app.get("/api/backgrounds/featured")
@@ -150,6 +159,48 @@ async def api_featured_backgrounds(
         cursor=cursor,
         count=count,
         animated_only=animated_only,
+    )
+
+
+@app.post("/api/avatars/fetch")
+async def api_fetch_avatar_asset(req: FetchAvatarAssetRequest) -> dict:
+    try:
+        res = await fetch_steam_avatar_asset(req.query, req.item_type, CACHE_DIR)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Ошибка сети при запросе Steam: {exc}") from exc
+
+    payload = _build_fetched_asset_payload(res)
+    local_path: Path = res["local_path"]
+    if local_path.suffix.lower() == ".png" and not payload.get("is_animated"):
+        try:
+            from PIL import Image
+
+            with Image.open(local_path) as im:
+                if getattr(im, "n_frames", 1) > 1:
+                    payload["is_animated"] = True
+        except Exception:  # noqa: BLE001
+            pass
+    return payload
+
+
+@app.get("/api/avatars/featured")
+async def api_featured_avatar_items(
+    item_type: str = "avatar",
+    q: str = "",
+    cursor: str = "",
+    count: int = 24,
+    animated_only: bool = False,
+) -> dict:
+    if item_type not in ("avatar", "frame"):
+        raise HTTPException(status_code=400, detail="item_type должен быть 'avatar' или 'frame'")
+    return await search_points_shop_items(
+        query=q,
+        cursor=cursor,
+        count=count,
+        animated_only=animated_only,
+        item_type=item_type,
     )
 
 

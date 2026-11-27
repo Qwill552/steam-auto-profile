@@ -104,13 +104,28 @@
       <div class="profile_header_bg_texture">
         <div class="profile_header">
           <div class="profile_header_content">
-            <div class="playerAvatar profile_header_size online">
+            <div
+              class="playerAvatar profile_header_size online is-editable"
+              id="profile-avatar-trigger"
+              role="button"
+              tabindex="0"
+              title="Нажмите, чтобы изменить аватар или рамку аватара"
+            >
               <div class="playerAvatarAutoSizeInner">
                 <div class="profile_avatar_frame hidden" id="profile-avatar-frame-wrap">
                   <img id="profile-avatar-frame" alt="" />
                 </div>
                 <img id="profile-avatar-img" class="avatar-real-img hidden" alt="" />
+                <video id="profile-avatar-video" class="avatar-real-img hidden" autoplay loop muted playsinline></video>
                 <div class="avatar_placeholder" id="profile-avatar-placeholder">STEAM</div>
+              </div>
+              <div class="avatar-hover-hint">
+                <span class="steam-pencil-btn" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor">
+                    <path d="M12.146.854a.5.5 0 0 1 .708 0l2.292 2.292a.5.5 0 0 1 0 .708l-9.5 9.5a.5.5 0 0 1-.168.11l-4 1.5a.5.5 0 0 1-.65-.65l1.5-4a.5.5 0 0 1 .11-.168l9.5-9.5zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 3.7 10.007V11h1.5v1.5h1.007L12.793 5.5z"/>
+                  </svg>
+                </span>
+                <span>Аватар / рамка</span>
               </div>
             </div>
 
@@ -440,7 +455,7 @@
             <input
               type="text"
               id="input-points-search"
-              placeholder="Игра, название фона или AppID (напр. Cyberpunk, Dying Light, 1091500)"
+              placeholder="Название фона (RU/EN), игра или AppID (напр. Белый Хлад, Witcher, 292030)"
             />
             <label class="pop-check points-anim-chk" title="Показывать только анимированные фоны">
               <input type="checkbox" id="chk-points-anim-only" />
@@ -471,6 +486,101 @@
           <div class="bg-modal-btns">
             <button id="btn-cancel-bg-modal" class="btn_profile_action btn_medium"><span>Отмена</span></button>
             <button id="btn-apply-bg-modal" class="btn-export-green" disabled>Применить фон на профиль</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО ВЫБОРА АВАТАРА И РАМКИ ПО ЦЕНТРУ С РАЗМЫТИЕМ -->
+  <div id="avatar-modal" class="modal-backdrop modal-blur hidden">
+    <div class="modal-card modal-bg-card" id="avatar-modal-card">
+      <div class="modal-head">
+        <div class="avatar-modal-head-left">
+          <strong>Аватар и рамка профиля Steam</strong>
+          <div id="avatar-tab-switcher" class="steam-seg">
+            <button type="button" data-tab="avatar" class="active">Аватар</button>
+            <button type="button" data-tab="frame">Рамка аватара</button>
+          </div>
+        </div>
+        <button id="btn-close-avatar-modal" class="app-icon-btn" type="button">✕</button>
+      </div>
+      <div class="modal-body bg-modal-body">
+        <div class="pop-row">
+          <input
+            type="text"
+            id="input-avatar-query"
+            placeholder="Вставьте ссылку на профиль Steam, Магазин очков (.../reward/...) или прямой URL аватара"
+          />
+          <button id="btn-fetch-avatar" class="btn-steam-blue" type="button">Показать</button>
+        </div>
+
+        <div class="bg-modal-toolbar">
+          <label class="btn_profile_action btn_small">
+            <span>Выбрать файл с ПК</span>
+            <input type="file" id="file-avatar-upload" accept="image/*,video/*" hidden />
+          </label>
+          <button id="btn-load-avatar-gallery" class="btn_profile_action btn_small" type="button">
+            <span>Каталог Магазина очков</span>
+          </button>
+          <button id="btn-clear-avatar-item" class="btn_profile_action btn_small hidden" type="button">
+            <span>Убрать</span>
+          </button>
+          <span id="avatar-status" class="pop-status">Выберите аватар или рамку, чтобы увидеть превью на профиле</span>
+        </div>
+
+        <div id="avatar-points-gallery-panel" class="points-gallery-panel hidden">
+          <div class="points-search-row">
+            <input
+              type="text"
+              id="input-avatar-points-search"
+              placeholder="Название, игра или AppID (напр. Witcher, Cyberpunk, 292030)"
+            />
+            <label class="pop-check points-anim-chk" title="Показывать только анимированные">
+              <input type="checkbox" id="chk-avatar-points-anim-only" />
+              <span>Только аним.</span>
+            </label>
+            <button id="btn-avatar-points-search" class="btn-steam-blue" type="button">Найти</button>
+          </div>
+          <div id="avatar-points-gallery-status" class="pop-status"></div>
+          <div id="avatar-points-gallery" class="points-gallery is-square"></div>
+          <div class="points-more-wrap">
+            <button id="btn-avatar-points-more" class="btn_profile_action btn_small hidden" type="button">
+              <span>Загрузить ещё</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- ПРЕВЬЮ АВАТАРА + РАМКИ ВМЕСТЕ ДО ПРИМЕНЕНИЯ -->
+        <div class="avatar-preview-stage" id="avatar-preview-stage">
+          <div class="playerAvatar profile_header_size online">
+            <div class="playerAvatarAutoSizeInner">
+              <div class="profile_avatar_frame hidden" id="avatar-preview-frame-wrap">
+                <img id="avatar-preview-frame" alt="Предпросмотр рамки" />
+              </div>
+              <img id="avatar-preview-img" class="avatar-real-img hidden" alt="Предпросмотр аватара" />
+              <video id="avatar-preview-video" class="avatar-real-img hidden" autoplay loop muted playsinline></video>
+              <div class="avatar_placeholder" id="avatar-preview-placeholder">STEAM</div>
+            </div>
+          </div>
+          <div class="avatar-preview-details">
+            <div class="avatar-preview-pill">
+              <span class="ap-label">Аватар:</span>
+              <span class="ap-val" id="avatar-preview-ava-name">Стандартный</span>
+            </div>
+            <div class="avatar-preview-pill">
+              <span class="ap-label">Рамка:</span>
+              <span class="ap-val" id="avatar-preview-frame-name">Без рамки</span>
+            </div>
+            <div class="pop-status">Можно перетащить файл прямо сюда или переключать вкладки «Аватар» / «Рамка аватара»</div>
+          </div>
+        </div>
+
+        <div class="bg-modal-footer">
+          <div class="bg-modal-info" id="avatar-preview-meta"></div>
+          <div class="bg-modal-btns">
+            <button id="btn-cancel-avatar-modal" class="btn_profile_action btn_medium" type="button"><span>Отмена</span></button>
+            <button id="btn-apply-avatar-modal" class="btn-export-green" type="button" disabled>Применить на профиль</button>
           </div>
         </div>
       </div>

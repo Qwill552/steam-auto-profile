@@ -34,6 +34,17 @@ const state = {
     pendingAsset: null,
   },
 
+  avatar: {
+    avatarUrl: "",
+    avatarKind: "image",
+    avatarTitle: "",
+    frameUrl: "",
+    frameTitle: "",
+    activeTab: "avatar", // avatar | frame
+    pending: null,
+    selectedCatalogUrl: "",
+  },
+
   unified: {
     asset: null,
     mediaEl: null,
@@ -66,6 +77,14 @@ const state = {
     animatedOnly: false,
     loading: false,
   },
+
+  avatarPointsCatalog: {
+    query: "",
+    nextCursor: "",
+    animatedOnly: false,
+    loading: false,
+    loadedTab: "",
+  },
 };
 
 const PENCIL_SVG = `
@@ -94,7 +113,9 @@ const els = {
   chkSkipHub: document.getElementById("chk-skip-hub"),
   healthDot: document.getElementById("health-dot"),
 
+  profileAvatarTrigger: document.getElementById("profile-avatar-trigger"),
   profileAvatarImg: document.getElementById("profile-avatar-img"),
+  profileAvatarVideo: document.getElementById("profile-avatar-video"),
   profileAvatarPlaceholder: document.getElementById("profile-avatar-placeholder"),
   profileAvatarFrameWrap: document.getElementById("profile-avatar-frame-wrap"),
   profileAvatarFrame: document.getElementById("profile-avatar-frame"),
@@ -111,6 +132,8 @@ const els = {
   profileBadgesRow: document.getElementById("profile-badges-row"),
   profileCountsList: document.getElementById("profile-counts-list"),
 
+  showcaseCard: document.getElementById("showcase-card"),
+  showcaseStage: document.getElementById("showcase-stage"),
   showcaseTitle: document.getElementById("showcase-title"),
   sideDimsHint: document.getElementById("side-dims-hint"),
   previewCanvas: document.getElementById("preview-canvas"),
@@ -151,10 +174,41 @@ const els = {
   pointsGallery: document.getElementById("points-gallery"),
   btnPointsMore: document.getElementById("btn-points-more"),
   bgStatus: document.getElementById("bg-status"),
+  bgModalCard: document.querySelector("#bg-modal .modal-bg-card"),
+  bgPreviewStage: document.getElementById("bg-preview-stage"),
   bgPreviewEmpty: document.getElementById("bg-preview-empty"),
   bgPreviewImg: document.getElementById("bg-preview-img"),
   bgPreviewVideo: document.getElementById("bg-preview-video"),
   bgPreviewMeta: document.getElementById("bg-preview-meta"),
+
+  avatarModal: document.getElementById("avatar-modal"),
+  avatarModalCard: document.getElementById("avatar-modal-card"),
+  avatarTabSwitcher: document.getElementById("avatar-tab-switcher"),
+  btnCloseAvatarModal: document.getElementById("btn-close-avatar-modal"),
+  inputAvatarQuery: document.getElementById("input-avatar-query"),
+  btnFetchAvatar: document.getElementById("btn-fetch-avatar"),
+  fileAvatarUpload: document.getElementById("file-avatar-upload"),
+  btnLoadAvatarGallery: document.getElementById("btn-load-avatar-gallery"),
+  btnClearAvatarItem: document.getElementById("btn-clear-avatar-item"),
+  avatarStatus: document.getElementById("avatar-status"),
+  avatarPointsGalleryPanel: document.getElementById("avatar-points-gallery-panel"),
+  inputAvatarPointsSearch: document.getElementById("input-avatar-points-search"),
+  chkAvatarPointsAnimOnly: document.getElementById("chk-avatar-points-anim-only"),
+  btnAvatarPointsSearch: document.getElementById("btn-avatar-points-search"),
+  avatarPointsGalleryStatus: document.getElementById("avatar-points-gallery-status"),
+  avatarPointsGallery: document.getElementById("avatar-points-gallery"),
+  btnAvatarPointsMore: document.getElementById("btn-avatar-points-more"),
+  avatarPreviewStage: document.getElementById("avatar-preview-stage"),
+  avatarPreviewFrameWrap: document.getElementById("avatar-preview-frame-wrap"),
+  avatarPreviewFrame: document.getElementById("avatar-preview-frame"),
+  avatarPreviewImg: document.getElementById("avatar-preview-img"),
+  avatarPreviewVideo: document.getElementById("avatar-preview-video"),
+  avatarPreviewPlaceholder: document.getElementById("avatar-preview-placeholder"),
+  avatarPreviewAvaName: document.getElementById("avatar-preview-ava-name"),
+  avatarPreviewFrameName: document.getElementById("avatar-preview-frame-name"),
+  avatarPreviewMeta: document.getElementById("avatar-preview-meta"),
+  btnCancelAvatarModal: document.getElementById("btn-cancel-avatar-modal"),
+  btnApplyAvatarModal: document.getElementById("btn-apply-avatar-modal"),
 
   profileImportModal: document.getElementById("profile-import-modal"),
   btnCloseImportModal: document.getElementById("btn-close-import-modal"),
@@ -1332,6 +1386,7 @@ function layoutShowcaseDOM(snapNote = "") {
 
   geom.slots.forEach((s, idx) => {
     const el = document.createElement("div");
+    el.dataset.slotId = s.id;
     const assigned = Boolean(state.slots[s.id]?.asset);
     const isEmptySlot = !isUnified && !assigned && !hasBg;
 
@@ -1361,16 +1416,6 @@ function layoutShowcaseDOM(snapNote = "") {
           els.fileSlotUpload.click();
         }
       };
-      el.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        el.classList.add("dragover");
-      });
-      el.addEventListener("dragleave", () => el.classList.remove("dragover"));
-      el.addEventListener("drop", (e) => {
-        e.preventDefault();
-        el.classList.remove("dragover");
-        if (e.dataTransfer.files?.[0]) handleSlotFile(s.id, e.dataTransfer.files[0]);
-      });
     } else if (isUnified && hasBg && !hasUnifiedAsset) {
       el.style.pointerEvents = "auto";
       el.style.cursor = "pointer";
@@ -1834,8 +1879,74 @@ async function handleSlotFile(slotId, file) {
   }
 }
 
+// ---------------- АВАТАР И РАМКА ПРОФИЛЯ ----------------
+function renderAvatarSlotUI(targets, data) {
+  const { imgEl, videoEl, placeholderEl, frameWrapEl, frameImgEl } = targets;
+  const avaUrl = data?.avatarUrl || "";
+  const avaKind = data?.avatarKind || "image";
+  const frameUrl = data?.frameUrl || "";
+
+  if (avaUrl) {
+    placeholderEl.classList.add("hidden");
+    if (avaKind === "video") {
+      videoEl.src = avaUrl;
+      videoEl.classList.remove("hidden");
+      videoEl.play().catch(() => {});
+      imgEl.classList.add("hidden");
+      imgEl.removeAttribute("src");
+    } else {
+      imgEl.src = avaUrl;
+      imgEl.classList.remove("hidden");
+      videoEl.pause();
+      videoEl.classList.add("hidden");
+      videoEl.removeAttribute("src");
+    }
+  } else {
+    imgEl.classList.add("hidden");
+    imgEl.removeAttribute("src");
+    videoEl.pause();
+    videoEl.classList.add("hidden");
+    videoEl.removeAttribute("src");
+    placeholderEl.classList.remove("hidden");
+  }
+
+  if (frameUrl) {
+    frameImgEl.src = frameUrl;
+    frameWrapEl.classList.remove("hidden");
+  } else {
+    frameWrapEl.classList.add("hidden");
+    frameImgEl.removeAttribute("src");
+  }
+}
+
+function applyAvatarStateToProfile() {
+  renderAvatarSlotUI(
+    {
+      imgEl: els.profileAvatarImg,
+      videoEl: els.profileAvatarVideo,
+      placeholderEl: els.profileAvatarPlaceholder,
+      frameWrapEl: els.profileAvatarFrameWrap,
+      frameImgEl: els.profileAvatarFrame,
+    },
+    state.avatar
+  );
+}
+
+function saveCustomAvatarState() {
+  localStorage.setItem(
+    "sap_custom_avatar",
+    JSON.stringify({
+      avatarUrl: state.avatar.avatarUrl || "",
+      avatarKind: state.avatar.avatarKind || "image",
+      avatarTitle: state.avatar.avatarTitle || "",
+      frameUrl: state.avatar.frameUrl || "",
+      frameTitle: state.avatar.frameTitle || "",
+    })
+  );
+}
+
 // ---------------- ИМПОРТ ПРОФИЛЯ STEAM ----------------
-function applyImportedProfileData(prof, applyBgToo = true) {
+function applyImportedProfileData(prof, applyBgToo = true, fromFreshImport = false) {
   state.profileImported = true;
   els.profileName.textContent = prof.persona_name || "Профиль Steam";
   const locText = (prof.location || "").trim();
@@ -1844,16 +1955,14 @@ function applyImportedProfileData(prof, applyBgToo = true) {
   els.profileSummary.textContent = prof.summary || "";
   els.profileLevelNum.textContent = prof.level || 1;
 
-  if (prof.avatar_url) {
-    els.profileAvatarImg.src = prof.avatar_url;
-    els.profileAvatarImg.classList.remove("hidden");
-    els.profileAvatarPlaceholder.classList.add("hidden");
-  }
-  if (prof.avatar_frame_url) {
-    els.profileAvatarFrame.src = prof.avatar_frame_url;
-    els.profileAvatarFrameWrap.classList.remove("hidden");
-  } else {
-    els.profileAvatarFrameWrap.classList.add("hidden");
+  state.avatar.avatarUrl = prof.avatar_url || "";
+  state.avatar.avatarKind = /\.(mp4|webm)(\?|$)/i.test(state.avatar.avatarUrl) ? "video" : "image";
+  state.avatar.avatarTitle = prof.avatar_url ? `Аватар ${prof.persona_name || "Steam"}` : "";
+  state.avatar.frameUrl = prof.avatar_frame_url || "";
+  state.avatar.frameTitle = prof.avatar_frame_url ? `Рамка ${prof.persona_name || "Steam"}` : "";
+  applyAvatarStateToProfile();
+  if (fromFreshImport) {
+    localStorage.removeItem("sap_custom_avatar");
   }
 
   if (prof.favorite_badge) {
@@ -1922,7 +2031,7 @@ async function runProfileImport() {
     if (!res.ok) throw new Error(data.detail || "Не удалось импортировать профиль");
     localStorage.setItem("sap_saved_profile_url", query);
     localStorage.setItem("sap_saved_profile_data", JSON.stringify(data));
-    applyImportedProfileData(data, true);
+    applyImportedProfileData(data, true, true);
     closeProfileImportModal();
   } catch (err) {
     els.importProfileStatus.textContent = `Ошибка: ${err.message}`;
@@ -2031,6 +2140,188 @@ async function previewBackgroundFromQuery(query) {
     els.bgStatus.textContent = `Ошибка: ${err.message}`;
   } finally {
     els.btnFetchBg.disabled = false;
+  }
+}
+
+// ---------------- МОДАЛЬНОЕ ОКНО ВЫБОРА АВАТАРА И РАМКИ ----------------
+function hasAvatarPendingChanges() {
+  const p = state.avatar.pending;
+  if (!p) return false;
+  return (
+    p.avatarUrl !== state.avatar.avatarUrl ||
+    p.avatarKind !== state.avatar.avatarKind ||
+    p.frameUrl !== state.avatar.frameUrl
+  );
+}
+
+function syncAvatarModalUI() {
+  const tab = state.avatar.activeTab;
+  const p = state.avatar.pending || {
+    avatarUrl: state.avatar.avatarUrl,
+    avatarKind: state.avatar.avatarKind,
+    avatarTitle: state.avatar.avatarTitle,
+    frameUrl: state.avatar.frameUrl,
+    frameTitle: state.avatar.frameTitle,
+  };
+
+  els.avatarTabSwitcher.querySelectorAll("button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+  });
+
+  els.inputAvatarQuery.placeholder =
+    tab === "frame"
+      ? "Вставьте ссылку на профиль Steam, Магазин очков (.../reward/...) или прямой URL рамки"
+      : "Вставьте ссылку на профиль Steam, Магазин очков (.../reward/...) или прямой URL аватара";
+
+  const hasCurrentItem = tab === "frame" ? Boolean(p.frameUrl) : Boolean(p.avatarUrl);
+  els.btnClearAvatarItem.classList.toggle("hidden", !hasCurrentItem);
+  els.btnClearAvatarItem.querySelector("span").textContent =
+    tab === "frame" ? "Убрать рамку" : "Убрать аватар";
+
+  renderAvatarSlotUI(
+    {
+      imgEl: els.avatarPreviewImg,
+      videoEl: els.avatarPreviewVideo,
+      placeholderEl: els.avatarPreviewPlaceholder,
+      frameWrapEl: els.avatarPreviewFrameWrap,
+      frameImgEl: els.avatarPreviewFrame,
+    },
+    p
+  );
+
+  els.avatarPreviewAvaName.textContent = p.avatarUrl
+    ? p.avatarTitle || "Загруженный аватар"
+    : "Стандартный";
+  els.avatarPreviewFrameName.textContent = p.frameUrl
+    ? p.frameTitle || "Выбранная рамка"
+    : "Без рамки";
+
+  els.btnApplyAvatarModal.disabled = !hasAvatarPendingChanges();
+}
+
+function setAvatarModalTab(tab) {
+  const nextTab = tab === "frame" ? "frame" : "avatar";
+  if (state.avatar.activeTab === nextTab) return;
+  state.avatar.activeTab = nextTab;
+  state.avatar.selectedCatalogUrl = "";
+  syncAvatarModalUI();
+
+  if (!els.avatarPointsGalleryPanel.classList.contains("hidden")) {
+    loadAvatarPointsCatalog(true);
+  }
+}
+
+function openAvatarModal(initialTab = "avatar") {
+  state.avatar.activeTab = initialTab === "frame" ? "frame" : "avatar";
+  state.avatar.pending = {
+    avatarUrl: state.avatar.avatarUrl,
+    avatarKind: state.avatar.avatarKind,
+    avatarTitle: state.avatar.avatarTitle,
+    frameUrl: state.avatar.frameUrl,
+    frameTitle: state.avatar.frameTitle,
+  };
+  state.avatar.selectedCatalogUrl = "";
+  els.avatarPreviewMeta.textContent = "";
+  els.avatarStatus.textContent = "Выберите аватар или рамку, чтобы увидеть превью на профиле";
+  syncAvatarModalUI();
+  els.avatarModal.classList.remove("hidden");
+  els.inputAvatarQuery.focus();
+}
+
+function closeAvatarModal() {
+  els.avatarModal.classList.add("hidden");
+  els.avatarPreviewVideo.pause();
+  state.avatar.pending = null;
+}
+
+function setPendingAvatarAsset(asset, labelText, targetTab = state.avatar.activeTab, catalogUrl = "") {
+  if (!state.avatar.pending) {
+    state.avatar.pending = {
+      avatarUrl: state.avatar.avatarUrl,
+      avatarKind: state.avatar.avatarKind,
+      avatarTitle: state.avatar.avatarTitle,
+      frameUrl: state.avatar.frameUrl,
+      frameTitle: state.avatar.frameTitle,
+    };
+  }
+  const title = labelText || asset.title || asset.filename;
+  if (targetTab === "frame") {
+    state.avatar.pending.frameUrl = asset.preview_url;
+    state.avatar.pending.frameTitle = title;
+  } else {
+    state.avatar.pending.avatarUrl = asset.preview_url;
+    state.avatar.pending.avatarKind = asset.media_kind === "video" ? "video" : "image";
+    state.avatar.pending.avatarTitle = title;
+  }
+  state.avatar.activeTab = targetTab;
+  state.avatar.selectedCatalogUrl = catalogUrl;
+  els.avatarPreviewMeta.textContent = `${title} · ${asset.width}×${asset.height}${
+    asset.is_animated ? " · Анимированный" : ""
+  }`;
+  syncAvatarModalUI();
+}
+
+function clearCurrentAvatarItem() {
+  if (!state.avatar.pending) return;
+  if (state.avatar.activeTab === "frame") {
+    state.avatar.pending.frameUrl = "";
+    state.avatar.pending.frameTitle = "";
+    els.avatarStatus.textContent = "Рамка убрана — нажмите «Применить на профиль»";
+  } else {
+    state.avatar.pending.avatarUrl = "";
+    state.avatar.pending.avatarKind = "image";
+    state.avatar.pending.avatarTitle = "";
+    els.avatarStatus.textContent = "Аватар сброшен — нажмите «Применить на профиль»";
+  }
+  state.avatar.selectedCatalogUrl = "";
+  els.avatarPreviewMeta.textContent = "";
+  syncAvatarModalUI();
+}
+
+function applyAvatarModalChanges() {
+  if (!state.avatar.pending) return;
+  state.avatar.avatarUrl = state.avatar.pending.avatarUrl;
+  state.avatar.avatarKind = state.avatar.pending.avatarKind;
+  state.avatar.avatarTitle = state.avatar.pending.avatarTitle;
+  state.avatar.frameUrl = state.avatar.pending.frameUrl;
+  state.avatar.frameTitle = state.avatar.pending.frameTitle;
+  applyAvatarStateToProfile();
+  saveCustomAvatarState();
+  closeAvatarModal();
+}
+
+async function previewAvatarFromQuery(query, explicitType = null, overrideTitle = "", catalogUrl = "") {
+  const itemType = explicitType || state.avatar.activeTab;
+  els.btnFetchAvatar.disabled = true;
+  els.avatarStatus.textContent = "Загружаю предпросмотр из Steam...";
+  try {
+    const res = await fetch("/api/avatars/fetch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, item_type: itemType }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Ошибка загрузки из Steam");
+    const targetTab =
+      explicitType ||
+      (data.resolved_type === "frame" || data.resolved_type === "avatar" ? data.resolved_type : itemType);
+    els.avatarStatus.textContent = "Предпросмотр загружен — проверьте и нажмите «Применить на профиль»";
+    setPendingAvatarAsset(data, overrideTitle || data.title, targetTab, catalogUrl);
+  } catch (err) {
+    els.avatarStatus.textContent = `Ошибка: ${err.message}`;
+  } finally {
+    els.btnFetchAvatar.disabled = false;
+  }
+}
+
+async function handleAvatarLocalFile(file) {
+  try {
+    els.avatarStatus.textContent = "Загружаю файл...";
+    const asset = await uploadMediaFile(file);
+    els.avatarStatus.textContent = "Предпросмотр загружен — нажмите «Применить на профиль»";
+    setPendingAvatarAsset(asset, file.name, state.avatar.activeTab);
+  } catch (err) {
+    els.avatarStatus.textContent = `Ошибка: ${err.message}`;
   }
 }
 
@@ -2273,74 +2564,131 @@ function syncThemeUI() {
     : "Тема: Стандартная";
 }
 
-async function loadPointsShopCatalog(reset = true) {
-  if (state.pointsCatalog.loading) return;
-  state.pointsCatalog.loading = true;
+async function fetchAndRenderPointsCatalog({
+  catalogState,
+  endpoint,
+  extraParams = {},
+  inputEl,
+  animChkEl,
+  galleryEl,
+  statusEl,
+  moreBtnEl,
+  itemNounPlural,
+  itemNounNotFound,
+  onSelect,
+  reset = true,
+}) {
+  if (catalogState.loading) return;
+  catalogState.loading = true;
 
-  const query = els.inputPointsSearch.value.trim();
-  const animatedOnly = Boolean(els.chkPointsAnimOnly.checked);
-  const cursor = reset ? "" : state.pointsCatalog.nextCursor;
+  const query = inputEl.value.trim();
+  const animatedOnly = Boolean(animChkEl.checked);
+  const cursor = reset ? "" : catalogState.nextCursor;
 
   if (reset) {
-    state.pointsCatalog.query = query;
-    state.pointsCatalog.animatedOnly = animatedOnly;
-    state.pointsCatalog.nextCursor = "";
-    els.pointsGallery.innerHTML = "";
-    els.btnPointsMore.classList.add("hidden");
-    els.pointsGalleryStatus.textContent = query
-      ? `Поиск фонов Steam для «${query}»...`
+    catalogState.query = query;
+    catalogState.animatedOnly = animatedOnly;
+    catalogState.nextCursor = "";
+    galleryEl.innerHTML = "";
+    moreBtnEl.classList.add("hidden");
+    statusEl.textContent = query
+      ? `Поиск ${itemNounPlural} Steam для «${query}»...`
       : "Загрузка каталога Магазина очков...";
   } else {
-    els.btnPointsMore.disabled = true;
+    moreBtnEl.disabled = true;
   }
 
   try {
     const params = new URLSearchParams({
+      ...extraParams,
       q: query,
       cursor,
       count: "24",
       animated_only: animatedOnly ? "1" : "0",
     });
-    const res = await fetch(`/api/backgrounds/featured?${params.toString()}`);
+    const res = await fetch(`${endpoint}?${params.toString()}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Ошибка каталога");
 
     const items = data.items || [];
-    state.pointsCatalog.nextCursor = data.next_cursor || "";
+    catalogState.nextCursor = data.next_cursor || "";
 
     if (reset && items.length === 0) {
-      els.pointsGalleryStatus.textContent = query
-        ? `По запросу «${query}» фоны не найдены. Попробуйте название игры на английском или её AppID.`
+      statusEl.textContent = query
+        ? `По запросу «${query}» ${itemNounNotFound} не найдены. Попробуйте название игры на английском или её AppID.`
         : "Ничего не найдено.";
     } else {
       const games = (data.matched_games || []).map((g) => g.name).slice(0, 3);
       if (games.length > 0) {
-        els.pointsGalleryStatus.textContent = `Игры: ${games.join(", ")} · Найдено: ${els.pointsGallery.children.length + items.length}`;
+        statusEl.textContent = `Игры: ${games.join(", ")} · Найдено: ${galleryEl.children.length + items.length}`;
       } else {
-        els.pointsGalleryStatus.textContent = `Показано фонов: ${els.pointsGallery.children.length + items.length}`;
+        statusEl.textContent = `Показано ${itemNounPlural}: ${galleryEl.children.length + items.length}`;
       }
     }
 
     items.forEach((item) => {
       const div = document.createElement("div");
       div.className = "points-item";
-      div.title = item.game_name ? `${item.title} (${item.game_name})` : item.title;
+      const titleLabel =
+        item.english_title && item.english_title !== item.title
+          ? `${item.title} / ${item.english_title}`
+          : item.title;
+      div.title = item.game_name ? `${titleLabel} (${item.game_name})` : titleLabel;
       div.innerHTML = `
         <img src="${item.thumb_url}" alt="" loading="lazy" />
         ${item.animated ? '<b class="points-anim-badge">▶ Аним.</b>' : ""}
         <span>${item.title}</span>
       `;
-      div.onclick = () => previewBackgroundFromQuery(item.media_url);
-      els.pointsGallery.appendChild(div);
+      div.onclick = () => onSelect(item, div);
+      galleryEl.appendChild(div);
     });
 
-    els.btnPointsMore.classList.toggle("hidden", !state.pointsCatalog.nextCursor);
+    moreBtnEl.classList.toggle("hidden", !catalogState.nextCursor);
   } catch (err) {
-    els.pointsGalleryStatus.textContent = err.message;
+    statusEl.textContent = err.message;
   } finally {
-    state.pointsCatalog.loading = false;
-    els.btnPointsMore.disabled = false;
+    catalogState.loading = false;
+    moreBtnEl.disabled = false;
   }
+}
+
+async function loadPointsShopCatalog(reset = true) {
+  return fetchAndRenderPointsCatalog({
+    catalogState: state.pointsCatalog,
+    endpoint: "/api/backgrounds/featured",
+    inputEl: els.inputPointsSearch,
+    animChkEl: els.chkPointsAnimOnly,
+    galleryEl: els.pointsGallery,
+    statusEl: els.pointsGalleryStatus,
+    moreBtnEl: els.btnPointsMore,
+    itemNounPlural: "фонов",
+    itemNounNotFound: "фоны",
+    onSelect: (item) => previewBackgroundFromQuery(item.media_url),
+    reset,
+  });
+}
+
+async function loadAvatarPointsCatalog(reset = true) {
+  const tab = state.avatar.activeTab === "frame" ? "frame" : "avatar";
+  state.avatarPointsCatalog.loadedTab = tab;
+  return fetchAndRenderPointsCatalog({
+    catalogState: state.avatarPointsCatalog,
+    endpoint: "/api/avatars/featured",
+    extraParams: { item_type: tab },
+    inputEl: els.inputAvatarPointsSearch,
+    animChkEl: els.chkAvatarPointsAnimOnly,
+    galleryEl: els.avatarPointsGallery,
+    statusEl: els.avatarPointsGalleryStatus,
+    moreBtnEl: els.btnAvatarPointsMore,
+    itemNounPlural: tab === "frame" ? "рамок" : "аватаров",
+    itemNounNotFound: tab === "frame" ? "рамки" : "аватары",
+    onSelect: (item, el) => {
+      els.avatarPointsGallery.querySelectorAll(".points-item.selected").forEach((n) => n.classList.remove("selected"));
+      el.classList.add("selected");
+      previewAvatarFromQuery(item.media_url, tab, item.title, item.media_url);
+    },
+    reset,
+  });
 }
 
 function applyLoopCandidate(cand, idx) {
@@ -2444,6 +2792,179 @@ async function runLoopFinder() {
     state.loopFinder.loading = false;
     els.btnRunLoopFinder.disabled = false;
   }
+}
+
+function hasDragFiles(e) {
+  const types = e.dataTransfer?.types;
+  return Boolean(types && Array.from(types).includes("Files"));
+}
+
+function isPointOutsideElement(e, el) {
+  if (!el) return true;
+  if (e.clientX <= 0 && e.clientY <= 0) return true;
+  const r = el.getBoundingClientRect();
+  return e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom;
+}
+
+function findNearestSlotEl(clientX, clientY) {
+  const slotEls = els.slotsDomLayer?.querySelectorAll(".steam-openslot[data-slot-id]") || [];
+  let bestEl = null;
+  let bestDist = Infinity;
+  slotEls.forEach((slotEl) => {
+    const r = slotEl.getBoundingClientRect();
+    const dx = Math.max(r.left - clientX, 0, clientX - r.right);
+    const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+    const dist = dx * dx + dy * dy;
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestEl = slotEl;
+    }
+  });
+  return bestEl;
+}
+
+function getShowcaseTargetSlotEl(e) {
+  const direct = e.target?.closest?.(".steam-openslot[data-slot-id]");
+  if (direct && els.slotsDomLayer.contains(direct)) return direct;
+  return findNearestSlotEl(e.clientX, e.clientY);
+}
+
+function clearShowcaseDragState() {
+  els.unifiedEmptyDrop?.classList.remove("dragover");
+  els.showcaseStage?.classList.remove("is-dragover-unified");
+  els.slotsDomLayer?.querySelectorAll(".steam-openslot.dragover").forEach((el) => {
+    el.classList.remove("dragover");
+  });
+}
+
+function setupDragAndDrop() {
+  if (els.showcaseCard) {
+    const handleShowcaseDragOver = (e) => {
+      if (!hasDragFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+
+      if (state.compositionMode === "unified") {
+        const emptyVisible = els.unifiedEmptyDrop && !els.unifiedEmptyDrop.classList.contains("hidden");
+        if (emptyVisible) {
+          els.unifiedEmptyDrop.classList.add("dragover");
+          els.showcaseStage?.classList.remove("is-dragover-unified");
+        } else {
+          els.showcaseStage?.classList.add("is-dragover-unified");
+          if (!state.unified.asset) {
+            els.slotsDomLayer?.querySelectorAll(".steam-openslot").forEach((el) => el.classList.add("dragover"));
+          }
+        }
+      } else {
+        els.unifiedEmptyDrop?.classList.remove("dragover");
+        els.showcaseStage?.classList.remove("is-dragover-unified");
+        const targetSlot = getShowcaseTargetSlotEl(e);
+        els.slotsDomLayer?.querySelectorAll(".steam-openslot.dragover").forEach((el) => {
+          if (el !== targetSlot) el.classList.remove("dragover");
+        });
+        if (targetSlot) targetSlot.classList.add("dragover");
+      }
+    };
+
+    els.showcaseCard.addEventListener("dragenter", handleShowcaseDragOver);
+    els.showcaseCard.addEventListener("dragover", handleShowcaseDragOver);
+    els.showcaseCard.addEventListener("dragleave", (e) => {
+      if (isPointOutsideElement(e, els.showcaseCard)) {
+        clearShowcaseDragState();
+      }
+    });
+    els.showcaseCard.addEventListener("drop", (e) => {
+      if (!hasDragFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const file = e.dataTransfer?.files?.[0];
+      const targetSlotEl = state.compositionMode === "per_slot" ? getShowcaseTargetSlotEl(e) : null;
+      clearShowcaseDragState();
+      if (!file) return;
+
+      if (state.compositionMode === "unified") {
+        handleUnifiedFile(file);
+      } else if (targetSlotEl?.dataset.slotId) {
+        handleSlotFile(targetSlotEl.dataset.slotId, file);
+      }
+    });
+  }
+
+  if (els.bgModalCard) {
+    const handleBgDragOver = (e) => {
+      if (!hasDragFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      els.bgPreviewStage?.classList.add("dragover");
+    };
+
+    els.bgModalCard.addEventListener("dragenter", handleBgDragOver);
+    els.bgModalCard.addEventListener("dragover", handleBgDragOver);
+    els.bgModalCard.addEventListener("dragleave", (e) => {
+      if (isPointOutsideElement(e, els.bgModalCard)) {
+        els.bgPreviewStage?.classList.remove("dragover");
+      }
+    });
+    els.bgModalCard.addEventListener("drop", async (e) => {
+      if (!hasDragFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      els.bgPreviewStage?.classList.remove("dragover");
+      const file = e.dataTransfer?.files?.[0];
+      if (!file) return;
+      try {
+        els.bgStatus.textContent = "Загружаю фон...";
+        const asset = await uploadMediaFile(file);
+        els.bgStatus.textContent = "Предпросмотр загружен — нажмите «Применить фон»";
+        setPendingBgPreview(asset, file.name);
+      } catch (err) {
+        els.bgStatus.textContent = `Ошибка: ${err.message}`;
+      }
+    });
+  }
+
+  if (els.avatarModalCard) {
+    const handleAvatarDragOver = (e) => {
+      if (!hasDragFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      els.avatarPreviewStage?.classList.add("dragover");
+    };
+
+    els.avatarModalCard.addEventListener("dragenter", handleAvatarDragOver);
+    els.avatarModalCard.addEventListener("dragover", handleAvatarDragOver);
+    els.avatarModalCard.addEventListener("dragleave", (e) => {
+      if (isPointOutsideElement(e, els.avatarModalCard)) {
+        els.avatarPreviewStage?.classList.remove("dragover");
+      }
+    });
+    els.avatarModalCard.addEventListener("drop", async (e) => {
+      if (!hasDragFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      els.avatarPreviewStage?.classList.remove("dragover");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) await handleAvatarLocalFile(file);
+    });
+  }
+
+  window.addEventListener("dragover", (e) => {
+    if (hasDragFiles(e)) e.preventDefault();
+  });
+  window.addEventListener("drop", (e) => {
+    if (hasDragFiles(e)) e.preventDefault();
+    clearShowcaseDragState();
+    els.bgPreviewStage?.classList.remove("dragover");
+    els.avatarPreviewStage?.classList.remove("dragover");
+  });
+  window.addEventListener("dragend", () => {
+    clearShowcaseDragState();
+    els.bgPreviewStage?.classList.remove("dragover");
+    els.avatarPreviewStage?.classList.remove("dragover");
+  });
 }
 
 function bindEvents() {
@@ -2594,6 +3115,54 @@ function bindEvents() {
   els.chkPointsAnimOnly.onchange = () => loadPointsShopCatalog(true);
   els.btnPointsMore.onclick = () => loadPointsShopCatalog(false);
 
+  // Avatar & Frame Modal
+  if (els.profileAvatarTrigger) {
+    els.profileAvatarTrigger.onclick = () => openAvatarModal("avatar");
+    els.profileAvatarTrigger.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openAvatarModal("avatar");
+      }
+    });
+  }
+  els.btnCloseAvatarModal.onclick = closeAvatarModal;
+  els.btnCancelAvatarModal.onclick = closeAvatarModal;
+  els.btnApplyAvatarModal.onclick = applyAvatarModalChanges;
+  els.btnClearAvatarItem.onclick = clearCurrentAvatarItem;
+
+  els.avatarTabSwitcher.querySelectorAll("button").forEach((b) => {
+    b.onclick = () => setAvatarModalTab(b.dataset.tab);
+  });
+
+  els.btnFetchAvatar.onclick = () => previewAvatarFromQuery(els.inputAvatarQuery.value);
+  els.inputAvatarQuery.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") previewAvatarFromQuery(els.inputAvatarQuery.value);
+  });
+
+  els.fileAvatarUpload.onchange = async (e) => {
+    const f = e.target.files?.[0];
+    if (f) await handleAvatarLocalFile(f);
+    e.target.value = "";
+  };
+
+  els.btnLoadAvatarGallery.onclick = () => {
+    const isHidden = els.avatarPointsGalleryPanel.classList.contains("hidden");
+    els.avatarPointsGalleryPanel.classList.toggle("hidden", !isHidden);
+    if (
+      isHidden &&
+      (els.avatarPointsGallery.children.length === 0 ||
+        state.avatarPointsCatalog.loadedTab !== state.avatar.activeTab)
+    ) {
+      loadAvatarPointsCatalog(true);
+    }
+  };
+  els.btnAvatarPointsSearch.onclick = () => loadAvatarPointsCatalog(true);
+  els.inputAvatarPointsSearch.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") loadAvatarPointsCatalog(true);
+  });
+  els.chkAvatarPointsAnimOnly.onchange = () => loadAvatarPointsCatalog(true);
+  els.btnAvatarPointsMore.onclick = () => loadAvatarPointsCatalog(false);
+
   // Loop Finder events
   els.btnOpenLoopFinder.onclick = () => {
     const willOpen = els.loopFinderPanel.classList.contains("hidden");
@@ -2660,29 +3229,13 @@ function bindEvents() {
     if (e.target.files?.[0]) handleUnifiedFile(e.target.files[0]);
     e.target.value = "";
   };
-  els.unifiedEmptyDrop.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    els.unifiedEmptyDrop.classList.add("dragover");
-  });
-  els.unifiedEmptyDrop.addEventListener("dragleave", () => els.unifiedEmptyDrop.classList.remove("dragover"));
-  els.unifiedEmptyDrop.addEventListener("drop", (e) => {
-    e.preventDefault();
-    els.unifiedEmptyDrop.classList.remove("dragover");
-    if (e.dataTransfer.files?.[0]) handleUnifiedFile(e.dataTransfer.files[0]);
-  });
-
-  els.previewCanvas.addEventListener("dragover", (e) => e.preventDefault());
-  els.previewCanvas.addEventListener("drop", (e) => {
-    e.preventDefault();
-    if (state.compositionMode === "unified" && e.dataTransfer.files?.[0]) {
-      handleUnifiedFile(e.dataTransfer.files[0]);
-    }
-  });
 
   els.fileSlotUpload.onchange = (e) => {
     if (e.target.files?.[0]) handleSlotFile(state.activeSlotId, e.target.files[0]);
     e.target.value = "";
   };
+
+  setupDragAndDrop();
 
   els.btnTogglePlay.onclick = () => {
     state.isPlaying = !state.isPlaying;
@@ -2787,6 +3340,23 @@ async function init() {
   if (savedProfRaw) {
     try {
       applyImportedProfileData(JSON.parse(savedProfRaw), false);
+    } catch {
+      // ignore
+    }
+  }
+
+  const savedCustomAvatarRaw = localStorage.getItem("sap_custom_avatar");
+  if (savedCustomAvatarRaw) {
+    try {
+      const savedAva = JSON.parse(savedCustomAvatarRaw);
+      Object.assign(state.avatar, {
+        avatarUrl: savedAva.avatarUrl || "",
+        avatarKind: savedAva.avatarKind || "image",
+        avatarTitle: savedAva.avatarTitle || "",
+        frameUrl: savedAva.frameUrl || "",
+        frameTitle: savedAva.frameTitle || "",
+      });
+      applyAvatarStateToProfile();
     } catch {
       // ignore
     }
