@@ -444,7 +444,7 @@ def _prepare_background_crop_filter(
     out_label: str,
 ) -> str:
     """Кропает фон профиля Steam (база 1920px) под точные координаты витрины/слота."""
-    scaled_w = max(1920, int(round(1920 * bg_scale)))
+    scaled_w = max(1, int(round(1920 * bg_scale)))
     # Вычисляем высоту после сохранения пропорций
     aspect = bg_info.height / max(bg_info.width, 1)
     scaled_h = max(1, int(round(scaled_w * aspect)))

@@ -865,7 +865,9 @@ body.hub-theme-teto .hub-theme-ico.ico-miku {
 .editor-tools:has(+ #editor-view.hidden) { display: none; }
 #layer-list { width: 165px; padding: 3px; font-size: 12px; }
 #layer-tools button:disabled { opacity: 0.4; cursor: default; }
-#showcase-card .profile_customization_block { padding-top: 55px; }
+#showcase-card .profile_customization_block { padding-top: 0; }
+#workshop-head { height: 140px; }
+#workshop-head strong { display: block; padding: 24px 20px; font-size: 22px; }
 #showcase-card .profile_customization_block:has(.artwork) { padding-top: 16px; }
 .showcase-stage.artwork { justify-content: flex-start; padding-left: 1px; }
 .showcase-stage.artwork .slots-dom-layer { left: 1px; transform: none; }
@@ -916,13 +918,13 @@ body.hub-theme-teto .hub-theme-ico.ico-miku {
 }
 .steam-openslot.is-empty { background-color: #0b0e13; border: 2px dashed #4e8ec1; }
 .steam-openslot.is-empty:hover { background-color: #111824; border-color: #67c1f5; }
-.steam-openslot.is-filled { border: 1px solid rgba(0, 0, 0, 0.65); }
-.steam-openslot.is-filled:hover { border-color: #97c0e3; }
-.steam-openslot.is-filled.active { border: 1px solid #67c1f5; }
-.steam-openslot.is-unified { pointer-events: none; border: 1px solid rgba(0, 0, 0, 0.65); }
+.steam-openslot.is-filled { outline: 1px solid #000; }
+.steam-openslot.is-filled:hover { outline-color: #97c0e3; }
+.steam-openslot.is-filled.active { outline: 1px solid #67c1f5; }
+.steam-openslot.is-unified { pointer-events: none; outline: 1px solid #000; }
 .steam-openslot.is-workshop.is-unified,
-.steam-openslot.is-workshop.is-filled { border-color: transparent; }
-.steam-openslot.is-workshop.is-filled:hover { border-color: #97c0e3; }
+.steam-openslot.is-workshop.is-filled { outline-color: transparent; }
+.steam-openslot.is-workshop.is-filled:hover { outline-color: #97c0e3; }
 .steam-openslot.steam-openslot.dragover {
   background-color: rgba(17, 24, 36, 0.62);
   border: 2px dashed #67c1f5;
@@ -1290,3 +1292,14 @@ input[type="range"] { width: 100%; accent-color: #67c1f5; }
   .profile_leftcol, .profile_rightcol { float: none; width: 100%; }
   .profile_rightcol { margin-bottom: 14px; }
 }
+
+#project-dialog {
+  width: min(460px, 92vw); max-height: 80vh; margin: auto; padding: 18px;
+  background: #171d25; color: #dce8f3; border: 1px solid #41596d; border-radius: 6px;
+}
+#project-dialog::backdrop { background: #000a; }
+#project-form, #project-list button { display: flex; gap: 10px; margin-top: 10px; align-items: center; }
+#project-dialog p { font-size: 13px; color: #a7bccc; line-height: 1.4; }
+#project-list button { width: 100%; justify-content: space-between; padding: 10px; white-space: normal; overflow-wrap: anywhere; }
+#project-list small { flex-shrink: 0; color: #9db6c9; }
+.editor-tools button:disabled { opacity: 0.45; cursor: default; }

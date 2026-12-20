@@ -76,6 +76,7 @@
     <div class="hub-inner">
       <div class="hub-head">
         <h1>Выберите витрину профиля</h1>
+        <button id="hub-projects" class="app-bar-btn">Открыть проект</button>
         <label class="skip-check">
           <input type="checkbox" id="chk-skip-hub" />
           <span>Сразу открывать профиль</span>
@@ -91,6 +92,10 @@
   </main>
 
   <div class="editor-tools">
+    <button id="projects" class="app-bar-btn">Проекты</button>
+    <button id="save-project" class="app-bar-btn" title="Сохранить проект (Ctrl+S)">Сохранить</button>
+    <button id="undo" class="showcase-mini-btn" title="Отменить (Ctrl+Z)" disabled>↶ Отменить</button>
+    <button id="redo" class="showcase-mini-btn" title="Повторить (Ctrl+Y)" disabled>↷ Повторить</button>
     <span id="showcase-title">Витрина иллюстраций</span>
     <div class="showcase-header-actions">
       <div id="comp-mode-tabs" class="steam-seg">
@@ -250,11 +255,10 @@
         <div class="profile_leftcol">
           <div class="profile_customization_area">
             <div class="profile_customization" id="showcase-card">
-              <div id="bg-missing-banner" class="bg-missing-banner hidden">
-                <span>Фон профиля не выбран — добавьте его для итоговой экспозиции</span>
-                <button id="btn-banner-pick-bg" class="btn-steam-blue">Выбрать фон Steam</button>
+              <div id="workshop-head" class="hidden">
+                <div class="profile_customization_header">Витрина мастерской</div>
+                <strong>Моя мастерская</strong>
               </div>
-
               <div class="profile_customization_block">
                 <div class="showcase-stage" id="showcase-stage">
                   <canvas id="preview-canvas"></canvas>
@@ -295,6 +299,11 @@
                   <span id="resizer-label">Высота: 500 px</span>
                 </div>
               </div>
+            </div>
+
+            <div id="bg-missing-banner" class="bg-missing-banner hidden">
+              <span>Фон профиля не выбран — добавьте его для итоговой экспозиции</span>
+              <button id="btn-banner-pick-bg" class="btn-steam-blue">Выбрать фон Steam</button>
             </div>
 
             <div class="profile_customization recent_games_ghost">
@@ -615,7 +624,8 @@
         </div>
         <div id="import-profile-status" class="pop-status">Профиль должен быть открытым (публичным)</div>
         <div class="bg-modal-footer">
-          <label class="skip-check">
+          <button id="hub-projects" class="app-bar-btn">Открыть проект</button>
+        <label class="skip-check">
             <input type="checkbox" id="chk-no-import-prompt" />
             <span>Больше не показывать автоматически</span>
           </label>
@@ -661,6 +671,20 @@
     </div>
   </div>
 
+  <dialog id="project-dialog">
+    <div class="modal-head">
+      <span>Проекты</span>
+      <button class="app-icon-btn" id="close-projects" aria-label="Закрыть">✕</button>
+    </div>
+    <form id="project-form">
+      <input type="text" id="project-name" maxlength="80" placeholder="Название проекта" required />
+      <button class="btn-export-green">Сохранить</button>
+    </form>
+    <p id="project-message" role="status"></p>
+    <div id="project-list"></div>
+    <p>Проекты и исходные файлы хранятся на этом компьютере в папке workspace.</p>
+  </dialog>
+  <script src="/static/js/projects.js"></script>
   <script src="/static/js/app.js"></script>
 </body>
 </html>

@@ -427,7 +427,7 @@ function getActiveGeometry() {
   if (!p) return null;
   const h = Number(state.height) || p.default_height;
   const wSlot = Number(state.workshopSlotWidth) || 150;
-  const gx = p.gap_x;
+  const gx = p.id === "workshop_5" ? Math.round(4 * wSlot / 122.4) : p.gap_x;
   const gy = p.gap_y;
 
   if (p.id === "workshop_5") {
@@ -489,12 +489,15 @@ function getBackgroundGeometry() {
   const asset = state.bg.asset;
   // Первая витрина Steam: центр фона − 465, шапка 224 + 16 + 15 + рамка 1.
   // Размер окна, прокрутка и переносы текста в редакторе не влияют на экспорт.
-  const artwork = state.presets[state.currentPresetId]?.category === "artwork";
+  const workshop = state.currentPresetId === "workshop_5";
+  // В Steam 5 полос занимают 628 px с четырьмя промежутками по 4 px.
+  const scale = workshop ? getActiveGeometry().totalWidth / 628 : 1;
+  const scaledW = Math.round(1920 * scale);
   return {
-    scaledW: 1920,
-    scaledH: asset ? Math.round(1920 * asset.height / asset.width) : 1080,
-    offsetX: artwork ? 495 : 494 + Math.max(0, Math.round((632 - getActiveGeometry().totalWidth) / 2)),
-    offsetY: artwork ? 256 : 295,
+    scale, scaledW,
+    scaledH: asset ? Math.round(scaledW * asset.height / asset.width) : 1080,
+    offsetX: workshop ? Math.round(496 * scale) : 495,
+    offsetY: workshop ? Math.round(380 * scale) : 256,
   };
 }
 
@@ -930,6 +933,7 @@ function renderPresetTabs() {
     btn.onclick = () => {
       hideTabHoverPreview();
       selectPreset(p.id);
+      projects.record();
     };
     btn.onmouseenter = () => showTabHoverPreview(p, btn);
     btn.onmouseleave = hideTabHoverPreview;
@@ -954,7 +958,7 @@ function openHub() {
   startHubFluidCanvas();
 }
 
-function openEditor(presetId) {
+function openEditor(presetId, restoring = false) {
   state.inHub = false;
   stopHubFluidCanvas();
   syncHubThemeClasses();
@@ -969,7 +973,9 @@ function openEditor(presetId) {
   if (state.renderJob.status === "running" || state.renderJob.status === "done") {
     els.renderMiniStatus.classList.remove("hidden");
   }
+  if (restoring) return;
   selectPreset(presetId || state.currentPresetId);
+  projects.begin();
 
   if (!state.profileImported && localStorage.getItem("sap_no_import_prompt") !== "1") {
     setTimeout(() => {
@@ -1321,8 +1327,9 @@ function layoutShowcaseDOM(snapNote = "") {
     : `Высота: ${geom.height} px (потяните)`;
   els.heightResizer.classList.toggle("snapped", Boolean(snapNote));
 
-  const maxDisplayW = 632;
-  const displayScale = Math.min(1, maxDisplayW / geom.totalWidth);
+  const workshop = geom.id === "workshop_5";
+  const displayScale = workshop ? 628 / geom.totalWidth : 1;
+  document.getElementById("workshop-head").classList.toggle("hidden", !workshop);
   const dispW = Math.round(geom.totalWidth * displayScale);
   const dispH = Math.round(geom.height * displayScale);
 
@@ -1376,15 +1383,16 @@ function layoutShowcaseDOM(snapNote = "") {
       slotY = (idx - 1) * (79 + 13);
     }
 
-    el.style.left = `${s.x * displayScale}px`;
+    el.style.left = `${workshop ? idx * 126.4 : s.x}px`;
     el.style.top = `${slotY * displayScale}px`;
-    el.style.width = `${s.width * displayScale}px`;
+    el.style.width = `${workshop ? 122.4 : s.width}px`;
     el.style.height = `${slotH * displayScale}px`;
 
     if (!isUnified) {
       el.innerHTML = `<span class="steam-pencil-btn" title="Выбрать или заменить файл">${PENCIL_SVG}</span>`;
       el.onclick = (e) => {
         state.activeSlotId = s.id;
+        projects.select();
         layoutShowcaseDOM();
         syncFloatingBar();
         if (!state.slots[s.id]?.asset || e.target.closest(".steam-pencil-btn")) {
@@ -1699,7 +1707,15 @@ function setupDirectManipulation() {
   els.previewCanvas.addEventListener("mousedown", (e) => startDrag(e.clientX, e.clientY));
   els.slotsDomLayer.addEventListener("mousedown", (e) => {
     if (e.target.closest(".steam-pencil-btn")) return;
-    if (state.compositionMode === "per_slot") startDrag(e.clientX, e.clientY);
+    if (state.compositionMode !== "per_slot") return;
+    const slot = e.target.closest("[data-slot-id]");
+    if (!slot || !state.slots[slot.dataset.slotId]?.asset) return;
+    state.activeSlotId = slot.dataset.slotId;
+    projects.select();
+    els.slotsDomLayer.querySelector(".active")?.classList.remove("active");
+    slot.classList.add("active");
+    syncFloatingBar();
+    startDrag(e.clientX, e.clientY);
   });
 
   window.addEventListener("mousemove", (e) => {
@@ -1738,6 +1754,7 @@ function setupDirectManipulation() {
   });
 
   window.addEventListener("mouseup", () => {
+    if (dragging) projects.record();
     dragging = false;
     state.snapGuides = { x: [], y: [] };
   });
@@ -1749,6 +1766,7 @@ function setupDirectManipulation() {
     const factor = e.deltaY < 0 ? 1.05 : 0.95;
     setMediaScale(item, Math.max(0.01, Math.min(Math.max(4, item.scale), item.scale * factor)));
     syncFloatingBar();
+    projects.recordWheel(item);
   };
   els.previewCanvas.addEventListener("wheel", handleWheel, { passive: false });
   els.slotsDomLayer.addEventListener("wheel", handleWheel, { passive: false });
@@ -1767,7 +1785,7 @@ function setupDirectManipulation() {
   window.addEventListener("mousemove", (e) => {
     if (!resizingH) return;
     state.heightCustomizedByUser = true;
-    let nextH = Math.max(150, Math.min(1400, Math.round(startH + (e.clientY - startY))));
+    let nextH = Math.max(150, Math.min(1400, Math.round(startH + (e.clientY - startY) * els.previewCanvas.width / els.previewCanvas.getBoundingClientRect().width)));
     let snapNote = "";
 
     const bgBottom = getBgBottomHeightLimit();
@@ -1792,6 +1810,7 @@ function setupDirectManipulation() {
   window.addEventListener("mouseup", () => {
     if (resizingH) {
       resizingH = false;
+      projects.record();
       layoutShowcaseDOM("");
     }
   });
@@ -1820,6 +1839,7 @@ function moveLayer(delta) {
   state.layers.splice(index, 0, layer);
   state.activeLayer = index;
   syncLayerTools();
+  projects.record();
 }
 
 async function addLayers(files) {
@@ -1847,6 +1867,7 @@ async function addLayers(files) {
       alert(err.message);
     }
   }
+  projects.record();
 }
 
 async function fillSlots(slotId, files) {
@@ -1861,6 +1882,7 @@ async function fillSlots(slotId, files) {
     }
     await handleSlotFile(slots[start + i].id, file);
   }
+  projects.record();
 }
 
 async function handleSlotFile(slotId, file) {
@@ -2017,6 +2039,8 @@ function applyImportedProfileData(prof, applyBgToo = true, fromFreshImport = fal
 
   if (applyBgToo && prof.background && !state.bg.enabled) {
     applyBackgroundAsset(prof.background, prof.background.title || "Фон профиля");
+  } else if (fromFreshImport) {
+    projects.record();
   }
 }
 
@@ -2100,7 +2124,7 @@ function closeBgModal() {
   els.bgPreviewVideo.pause();
 }
 
-async function applyBackgroundAsset(asset, labelText) {
+function displayBackground(asset, mediaEl, labelText) {
   state.bg.asset = asset;
   state.bg.enabled = true;
   els.bgStatus.textContent = `${labelText || asset.filename} (${asset.width}×${asset.height})`;
@@ -2113,21 +2137,24 @@ async function applyBackgroundAsset(asset, labelText) {
     els.bgVideoEl.classList.remove("hidden");
     els.bgImgEl.classList.add("hidden");
   } else {
-    state.bg.mediaEl = await createPreviewMediaEl(asset);
+    state.bg.mediaEl = mediaEl;
     els.bgImgEl.src = asset.preview_url;
     els.bgImgEl.classList.remove("hidden");
     els.bgVideoEl.classList.add("hidden");
   }
-
-  requestAnimationFrame(() => {
-    autoAdjustHeightForContent(state.layers[0]?.asset);
-
-    layoutShowcaseDOM();
-    syncFloatingBar();
-  });
 }
 
-function clearBackgroundAsset() {
+async function applyBackgroundAsset(asset, labelText) {
+  const media = asset.media_kind === "video" ? els.bgVideoEl : await createPreviewMediaEl(asset);
+  if (!media) throw new Error("Не удалось открыть фон");
+  displayBackground(asset, media, labelText);
+  autoAdjustHeightForContent(state.layers[0]?.asset);
+  layoutShowcaseDOM();
+  syncFloatingBar();
+  projects.record();
+}
+
+function hideBackground() {
   state.bg.enabled = false;
   state.bg.asset = null;
   els.bgVideoEl.pause();
@@ -2136,6 +2163,11 @@ function clearBackgroundAsset() {
   els.bgImgEl.classList.add("hidden");
   els.bgVideoEl.classList.add("hidden");
   els.bgStatus.textContent = "Фон не выбран";
+}
+
+function clearBackgroundAsset() {
+  hideBackground();
+  projects.record();
   layoutShowcaseDOM();
   syncFloatingBar();
   closeBgModal();
@@ -2305,6 +2337,7 @@ function applyAvatarModalChanges() {
   state.avatar.frameTitle = state.avatar.pending.frameTitle;
   applyAvatarStateToProfile();
   saveCustomAvatarState();
+  projects.record();
   closeAvatarModal();
 }
 
@@ -2389,7 +2422,7 @@ async function startRenderJob(outputDir) {
       asset_id: state.bg.asset?.asset_id || null,
       showcase_x: Number(Math.round(align.offsetX)),
       showcase_y: Number(Math.round(align.offsetY)),
-      bg_scale: 1.0,
+      bg_scale: align.scale,
     },
     layers: state.compositionMode === "unified" ? state.layers.map(layer => ({
       asset_id: layer.asset.asset_id,
@@ -2729,6 +2762,7 @@ function applyLoopCandidate(cand, idx) {
   state.loopFinder.selectedIdx = idx;
   renderLoopCandidates();
   scheduleBakedLoopPreview(item, true);
+  projects.record();
 }
 
 function renderLoopCandidates() {
@@ -3017,6 +3051,7 @@ function bindEvents() {
   els.btnThemeToggle.onclick = () => {
     state.profileTheme = state.profileTheme === "transparent" ? "default" : "transparent";
     syncThemeUI();
+    projects.record();
   };
 
   if (els.btnHubTheme) {
@@ -3052,8 +3087,10 @@ function bindEvents() {
   els.colorFxShadow.oninput = () => updateActiveFx({ fxShadowColor: els.colorFxShadow.value });
   els.rangeFxGlow.oninput = () => updateActiveFx({ fxGlow: Number(els.rangeFxGlow.value) });
   els.colorFxGlow.oninput = () => updateActiveFx({ fxGlowColor: els.colorFxGlow.value });
-  els.btnResetFx.onclick = () =>
+  els.btnResetFx.onclick = () => {
     updateActiveFx({ fxShadow: 0, fxShadowColor: "#000000", fxGlow: 0, fxGlowColor: "#67c1f5" });
+    projects.record();
+  };
 
   els.chkSkipHub.checked = localStorage.getItem("sap_skip_hub") === "1";
   els.chkSkipHub.onchange = () => {
@@ -3200,6 +3237,7 @@ function bindEvents() {
       els.selectLoopMode.value = item.loopMode;
       syncLoopModePills(item.loopMode);
       scheduleBakedLoopPreview(item, true);
+      projects.record();
     };
   });
 
@@ -3212,6 +3250,7 @@ function bindEvents() {
       }
       state.compositionMode = nextMode;
       syncModeUI();
+      projects.record();
       layoutShowcaseDOM();
       syncFloatingBar();
     };
@@ -3220,6 +3259,7 @@ function bindEvents() {
   document.getElementById("add-layer").onclick = () => els.fileUnifiedUpload.click();
   els.layerList.onchange = () => {
     state.activeLayer = Number(els.layerList.value);
+    projects.select();
     syncLayerTools();
     syncFloatingBar();
   };
@@ -3227,6 +3267,7 @@ function bindEvents() {
   els.layerUp.onclick = () => moveLayer(1);
   els.btnFitOverlay.onclick = () => {
     fitUnifiedToShowcase();
+    projects.record();
     layoutShowcaseDOM();
   };
   els.btnClearMedia.onclick = () => {
@@ -3242,6 +3283,7 @@ function bindEvents() {
     } else {
       delete state.slots[state.activeSlotId];
     }
+    projects.record();
     layoutShowcaseDOM();
     syncFloatingBar();
   };
@@ -3341,6 +3383,7 @@ function bindEvents() {
   };
 
   els.numWorkshopW.oninput = () => {
+    if (!els.numWorkshopW.validity.valid || !els.numWorkshopW.value) return;
     state.workshopSlotWidth = Number(els.numWorkshopW.value);
     layoutShowcaseDOM();
   };
@@ -3389,6 +3432,7 @@ async function init() {
 
   renderHubCards();
   bindEvents();
+  projects.init();
   syncThemeUI();
   setupDirectManipulation();
   requestAnimationFrame(drawPreviewFrame);

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -45,6 +46,7 @@ WORKSPACE_DIR = BASE_DIR / "workspace"
 UPLOADS_DIR = WORKSPACE_DIR / "uploads"
 CACHE_DIR = WORKSPACE_DIR / "cache"
 JOBS_DIR = WORKSPACE_DIR / "jobs"
+PROJECTS_DIR = WORKSPACE_DIR / "projects"
 DEFAULT_OUTPUT_DIR = BASE_DIR / "output"
 
 for d in (UPLOADS_DIR, CACHE_DIR, JOBS_DIR):
@@ -97,6 +99,49 @@ def api_health() -> dict:
 @app.get("/api/presets")
 def api_presets() -> dict:
     return presets_as_dict()
+
+
+# В проектах храним только настройки и ссылки на исходники из uploads/cache.
+@app.get("/api/projects")
+def api_projects() -> list:
+    projects = []
+    for path in PROJECTS_DIR.glob("*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            projects.append({"id": path.stem, "name": data["name"], "updated": path.stat().st_mtime})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return sorted(projects, key=lambda item: item["updated"], reverse=True)
+
+
+@app.get("/api/projects/{project_id}")
+def api_project(project_id: uuid.UUID) -> dict:
+    try:
+        return json.loads((PROJECTS_DIR / f"{project_id.hex}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="Не удалось прочитать проект") from exc
+
+
+@app.post("/api/projects")
+def api_save_project(data: dict) -> dict:
+    name = data.get("name")
+    snapshot = data.get("snapshot")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
+        raise HTTPException(status_code=400, detail="Введите название проекта")
+    if not isinstance(snapshot, dict) or snapshot.get("version") != 1:
+        raise HTTPException(status_code=400, detail="Неизвестный формат проекта")
+    project_id = uuid.uuid5(uuid.NAMESPACE_URL, name.strip().casefold()).hex
+    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    path = PROJECTS_DIR / f"{project_id}.json"
+    if path.exists() and data.get("replace_id") != project_id:
+        raise HTTPException(status_code=409, detail=project_id)
+    temp = PROJECTS_DIR / f"{uuid.uuid4().hex}.tmp"
+    try:
+        temp.write_text(json.dumps({"name": name.strip(), "snapshot": snapshot}, ensure_ascii=False), encoding="utf-8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+    return {"id": project_id}
 
 
 @app.post("/api/upload")

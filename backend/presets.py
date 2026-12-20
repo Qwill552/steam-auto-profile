@@ -53,7 +53,8 @@ STEAM_ARTWORK_GAP_X = 9
 # Вертикальный зазор между правыми ячейками: 11px margin-bottom + 2px borders -> 13px
 STEAM_ARTWORK_GAP_Y = 13
 # Витрина мастерской: 5 колонок по 20% в 632px с margin: 2px (4px на экране -> ~5px при ширине слота 150px)
-STEAM_WORKSHOP_GAP_X = 5
+STEAM_WORKSHOP_SLOT_W = 122.4
+STEAM_WORKSHOP_GAP_X = 4
 
 COMMAND_ARTWORK = (
     "$J('#image_width').val(1000).attr('id',''),"
@@ -76,7 +77,7 @@ def build_presets(
     """Строит актуальную геометрию слотов с точными зазорами Steam."""
     gap_x = STEAM_ARTWORK_GAP_X
     gap_y = STEAM_ARTWORK_GAP_Y
-    w_gap = STEAM_WORKSHOP_GAP_X
+    w_gap = round(STEAM_WORKSHOP_GAP_X * workshop_slot_w / STEAM_WORKSHOP_SLOT_W)
 
     side_small_h = max(60, (artwork_height - 2 * gap_y) // 3)
     artwork_4_total_h = side_small_h * 3 + 2 * gap_y

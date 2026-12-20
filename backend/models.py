@@ -42,7 +42,7 @@ class BackgroundConfig(BaseModel):
     # Первая витрина иллюстраций на фоне шириной 1920 px.
     showcase_x: float = 495.0
     showcase_y: float = 256.0
-    bg_scale: float = 1.0
+    bg_scale: float = Field(default=1.0, ge=0.5, le=3.0)
     # Что делать с зазором между 506 и 100 в превью/рендере уже зашито в геометрию слотов
 
 
