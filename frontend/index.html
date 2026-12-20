@@ -90,6 +90,26 @@
     </button>
   </main>
 
+  <div class="editor-tools">
+    <span id="showcase-title">Витрина иллюстраций</span>
+    <div class="showcase-header-actions">
+      <div id="comp-mode-tabs" class="steam-seg">
+        <button data-mode="unified" class="active">Слои</button>
+        <button data-mode="per_slot">По слотам</button>
+      </div>
+      <div id="layer-tools">
+        <button id="add-layer" class="showcase-mini-btn">+ Добавить</button>
+        <select id="layer-list" aria-label="Активный слой"></select>
+        <button id="layer-down" class="showcase-mini-btn" title="На слой ниже">↓</button>
+        <button id="layer-up" class="showcase-mini-btn" title="На слой выше">↑</button>
+      </div>
+      <button id="btn-fit-overlay" class="showcase-mini-btn" title="Растянуть ровно по границам витрины">
+        По границам
+      </button>
+      <button id="btn-clear-media" class="showcase-mini-btn">Очистить</button>
+    </div>
+  </div>
+
   <!-- 1-В-1 КОПИЯ ПРОФИЛЯ STEAM (фон скроллится вместе с профилем как в оригинале!) -->
   <main id="editor-view" class="profile_page has_profile_background TransparentTheme hidden">
     <!-- ФОН НА ВЕСЬ ПРОФИЛЬ С СОХРАНЕНИЕМ ПРОПОРЦИЙ -->
@@ -230,20 +250,6 @@
         <div class="profile_leftcol">
           <div class="profile_customization_area">
             <div class="profile_customization" id="showcase-card">
-              <div class="profile_customization_header">
-                <span id="showcase-title">Витрина иллюстраций</span>
-                <div class="showcase-header-actions">
-                  <div id="comp-mode-tabs" class="steam-seg">
-                    <button data-mode="unified" class="active">Авто-нарезка (1 файл)</button>
-                    <button data-mode="per_slot">Разные файлы</button>
-                  </div>
-                  <button id="btn-fit-overlay" class="showcase-mini-btn" title="Растянуть ровно по границам витрины">
-                    По границам
-                  </button>
-                  <button id="btn-clear-media" class="showcase-mini-btn">Очистить</button>
-                </div>
-              </div>
-
               <div id="bg-missing-banner" class="bg-missing-banner hidden">
                 <span>Фон профиля не выбран — добавьте его для итоговой экспозиции</span>
                 <button id="btn-banner-pick-bg" class="btn-steam-blue">Выбрать фон Steam</button>
@@ -271,7 +277,7 @@
                     </div>
 
                     <label class="empty-upload-trigger" id="lbl-unified-upload">
-                      <input type="file" id="file-unified-upload" accept="image/*,video/*" hidden />
+                      <input type="file" id="file-unified-upload" multiple accept="image/*,video/*" hidden />
                       <span class="steam-pencil-btn" title="Добавить персонажа, видео или GIF">
                         <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
                           <path d="M12.146.854a.5.5 0 0 1 .708 0l2.292 2.292a.5.5 0 0 1 0 .708l-9.5 9.5a.5.5 0 0 1-.168.11l-4 1.5a.5.5 0 0 1-.65-.65l1.5-4a.5.5 0 0 1 .11-.168l9.5-9.5zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 3.7 10.007V11h1.5v1.5h1.007L12.793 5.5z"/>
@@ -310,14 +316,14 @@
       </div>
     </div>
 
-    <input type="file" id="file-slot-upload" accept="image/*,video/*" hidden />
+    <input type="file" id="file-slot-upload" multiple accept="image/*,video/*" hidden />
 
     <div id="floating-media-bar" class="floating-bar hidden">
       <div class="fbar-group">
         <button id="btn-toggle-play" class="fbar-btn hidden">⏸</button>
         <label class="fbar-ctrl">
           <span>Масштаб <b id="lbl-scale-pct">100</b>%</span>
-          <input type="range" id="range-active-scale" min="15" max="300" value="100" />
+          <input type="range" id="range-active-scale" min="1" max="400" value="100" />
         </label>
         <label class="fbar-ctrl" id="wrap-rot-ctrl">
           <span>Поворот <b id="lbl-rot-deg">0</b>°</span>

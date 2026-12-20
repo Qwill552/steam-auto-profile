@@ -14,7 +14,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from PIL import Image
 
 from .gif_patcher import patch_gif_trailer
-from .models import RenderRequest, RenderResponse, RenderedSlotInfo
+from .models import OverlayTransform, RenderRequest, RenderResponse, RenderedSlotInfo
 from .presets import SlotGeometry, build_presets
 
 VIDEO_EXTS = {".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v"}
@@ -458,9 +458,10 @@ def _prepare_background_crop_filter(
     chain = [f"[{bg_input_idx}:v]scale={scaled_w}:{scaled_h}:flags=lanczos"]
     if bg_info.is_animated:
         chain.append(f"fps={target_fps}")
+    # До crop переводим YUV в RGBA, иначе FFmpeg округляет нечётные координаты.
+    chain.append("format=rgba")
     chain.append(f"pad={need_w}:{need_h}:0:0:color=#1b2838")
     chain.append(f"crop={crop_w}:{crop_h}:{cx}:{cy}")
-    chain.append("format=rgba")
     return ",".join(chain) + f"[{out_label}]"
 
 
@@ -532,8 +533,7 @@ def _build_slot_filter_unified(
     slot: SlotGeometry,
     bg_info: Optional[MediaInfo],
     bg_cfg,
-    overlay_info: Optional[MediaInfo],
-    overlay_cfg,
+    layers: List[Tuple[MediaInfo, OverlayTransform]],
     target_fps: int,
     canvas_w: int,
     canvas_h: int,
@@ -571,19 +571,14 @@ def _build_slot_filter_unified(
 
     current_label = "base_canvas"
 
-    # 2) Оверлей (видео, GIF или PNG)
-    if overlay_info is not None and overlay_cfg is not None:
-        ov_idx = 1 if has_bg else 0
-        if overlay_info.is_animated:
-            any_animated = True
-            if overlay_info.media_kind == "gif":
-                inputs.extend(["-ignore_loop", "0", "-i", str(overlay_info.path)])
-            else:
-                inputs.extend(["-i", str(overlay_info.path)])
-        else:
-            inputs.extend(["-loop", "1", "-i", str(overlay_info.path)])
+    # Слои перечислены от нижнего к верхнему.
+    durations = []
+    for ov_idx, (overlay_info, overlay_cfg) in enumerate(layers, start=int(has_bg)):
+        tag = f"layer{ov_idx}"
+        # Один проход по источнику. Статичный кадр overlay удерживает сам.
+        inputs.extend(["-i", str(overlay_info.path)])
 
-        ov_filter, ov_dur = _build_loop_source_filter(
+        ov_filter, duration = _build_loop_source_filter(
             input_idx=ov_idx,
             info=overlay_info,
             trim_start=overlay_cfg.trim_start,
@@ -591,69 +586,58 @@ def _build_slot_filter_unified(
             loop_mode=overlay_cfg.loop_mode,
             crossfade_sec=overlay_cfg.crossfade_sec,
             target_fps=target_fps,
-            label_out="ov_raw",
+            label_out=f"{tag}_raw",
         )
-        chains.append(ov_filter)
+        if duration > 0:
+            durations.append(duration)
+        # У каждого цикла свои промежуточные потоки boomerang/crossfade.
+        chains.append(ov_filter.replace("[bm_", f"[{tag}_bm_").replace("[cf_", f"[{tag}_cf_"))
 
         ov_w = max(8, int(round(overlay_info.width * overlay_cfg.scale)))
         ov_h = max(8, int(round(overlay_info.height * overlay_cfg.scale)))
         ox = int(round(overlay_cfg.x))
         oy = int(round(overlay_cfg.y))
 
-        ov_transform = f"[ov_raw]scale={ov_w}:{ov_h}:flags=lanczos"
+        ov_transform = f"[{tag}_raw]scale={ov_w}:{ov_h}:flags=lanczos"
         if abs(overlay_cfg.rotation) > 0.05:
             rad = overlay_cfg.rotation * math.pi / 180.0
             ov_transform += (
                 f",rotate={rad:.5f}:ow='rotw({rad:.5f})':oh='roth({rad:.5f})':c=none"
             )
-        ov_transform += "[ov_ready]"
+        ov_transform += f"[{tag}_ready]"
         chains.append(ov_transform)
 
-        fx_chain, fx_margin = _apply_layer_fx_filter(
-            in_label="ov_ready",
-            out_label="ov_fx",
+        fx_chain, _ = _apply_layer_fx_filter(
+            in_label=f"{tag}_ready",
+            out_label=f"{tag}_fx",
             shadow_blur=getattr(overlay_cfg, "fx_shadow", 0.0),
             shadow_color=getattr(overlay_cfg, "fx_shadow_color", "#000000"),
             glow_blur=getattr(overlay_cfg, "fx_glow", 0.0),
             glow_color=getattr(overlay_cfg, "fx_glow_color", "#67c1f5"),
-            tag_prefix="ufx",
+            tag_prefix=tag,
         )
-        ov_final_label = "ov_ready"
+        ov_final_label = f"{tag}_ready"
         if fx_chain:
             chains.append(fx_chain)
-            ov_final_label = "ov_fx"
-            ox -= fx_margin
-            oy -= fx_margin
+            ov_final_label = f"{tag}_fx"
 
-        # Если есть анимированный оверлей (не бесконечный -loop 1), ограничиваем композицию его длительностью
-        shortest_flag = ":shortest=1" if overlay_info.is_animated else (
-            f":shortest=1" if (has_bg and bg_info and bg_info.is_animated) else ""
-        )
-        # Если оба статичны — нужен явный frames:v 1 или shortest, но для GIF при анимированном фоне ограничим длительность
+        # Поворот на canvas идёт вокруг центра. rotate меняет габариты потока.
+        shortest = ":shortest=1" if overlay_info.is_animated else ""
         chains.append(
-            f"[{current_label}][{ov_final_label}]overlay=x={ox}:y={oy}:format=auto{shortest_flag}[composed]"
+            f"[{current_label}][{ov_final_label}]overlay="
+            f"x={ox}+({ov_w}-overlay_w)/2:"
+            f"y={oy}+({ov_h}-overlay_h)/2:format=auto{shortest}[{tag}_out]"
         )
-        current_label = "composed"
-    elif has_bg and bg_info and bg_info.is_animated:
-        # Только анимированный фон: берём 1 цикл длительностью до 10 сек
-        dur = min(bg_info.duration or 5.0, 10.0)
-        chains.append(f"[{current_label}]trim=start=0:end={dur:.3f},setpts=PTS-STARTPTS[composed]")
-        current_label = "composed"
+        current_label = f"{tag}_out"
 
-    # 3) Кроп ровно под текущий слот
-    chains.append(
-        f"[{current_label}]crop={slot.width}:{slot.height}:{slot.x}:{slot.y}[slot_out]"
-    )
+    # Ограничиваем сам холст до наложения слоёв, чтобы бесконечный
+    # генератор фона не задерживал завершение графа с reverse/concat.
+    if durations or any_animated:
+        dur = min(durations) if durations else min(bg_info.duration or 5.0, 8.0 if layers else 10.0)
+        chains[0] = chains[0].replace("[base_canvas]", f",trim=duration={dur:.6f},setpts=PTS-STARTPTS[base_canvas]")
 
-    if any_animated and overlay_info is not None and not overlay_info.is_animated and has_bg and bg_info and bg_info.is_animated:
-        # Статичный PNG поверх анимированного фона: ограничим 1 полным циклом фона (или 8 сек макс)
-        dur = min(bg_info.duration or 5.0, 8.0)
-        chains[-1] = (
-            f"[{current_label}]crop={slot.width}:{slot.height}:{slot.x}:{slot.y},"
-            f"trim=start=0:end={dur:.3f},setpts=PTS-STARTPTS[slot_out]"
-        )
-
-    return inputs, ";".join(chains), "slot_out", any_animated
+    chains.append(f"[{current_label}]crop={slot.width}:{slot.height}:{slot.x}:{slot.y}[slot_out]")
+    return inputs, ";".join(chains), "slot_out", any_animated or bool(durations)
 
 
 def _build_slot_filter_per_slot(
@@ -797,9 +781,10 @@ def render_showcase(
     if req.background.enabled and req.background.asset_id:
         bg_info = asset_lookup(req.background.asset_id)
 
-    overlay_info: Optional[MediaInfo] = None
-    if req.composition_mode == "unified" and req.unified_media:
-        overlay_info = asset_lookup(req.unified_media.asset_id)
+    layers = []
+    if req.composition_mode == "unified":
+        configs = req.layers or ([req.unified_media] if req.unified_media else [])
+        layers = [(asset_lookup(cfg.asset_id), cfg) for cfg in configs]
 
     slot_infos: Dict[str, MediaInfo] = {}
     if req.composition_mode == "per_slot":
@@ -815,7 +800,7 @@ def render_showcase(
     slot_plans: List[Tuple[SlotGeometry, bool]] = []
     for slot in preset.slots:
         if req.composition_mode == "unified":
-            is_anim = bool((bg_info and bg_info.is_animated) or (overlay_info and overlay_info.is_animated))
+            is_anim = bool((bg_info and bg_info.is_animated) or any(info.is_animated for info, _ in layers))
         else:
             s_info = slot_infos.get(slot.id)
             is_anim = bool((bg_info and bg_info.is_animated) or (s_info and s_info.is_animated))
@@ -860,7 +845,7 @@ def render_showcase(
             report(10 + int(80 * idx_s / total_slots), f"Рендер: {slot.label}...")
             if req.composition_mode == "unified":
                 inputs, fc, map_lbl, _ = _build_slot_filter_unified(
-                    slot, bg_info, req.background, overlay_info, req.unified_media,
+                    slot, bg_info, req.background, layers,
                     req.fps, preset.total_width, preset.default_height,
                 )
             else:
@@ -896,7 +881,7 @@ def render_showcase(
                 report(base_pct, f"Кодирование {slot.label} ({attempt_fps} FPS)...")
                 if req.composition_mode == "unified":
                     inputs, fc, map_lbl, slot_animated = _build_slot_filter_unified(
-                        slot, bg_info, req.background, overlay_info, req.unified_media,
+                        slot, bg_info, req.background, layers,
                         attempt_fps, preset.total_width, preset.default_height,
                     )
                 else:
@@ -949,9 +934,9 @@ def render_showcase(
                     all_within_limit = False
                     break
 
-                # Если это последний доступный FPS и файл всё ещё большой — пробуем уменьшить разрешение
+                # Иллюстрации должны сохранить точную ширину для совмещения с фоном.
                 if not slot_fitted:
-                    for scale_f in (0.85, 0.72):
+                    for scale_f in ((0.85, 0.72) if preset.category == "workshop" else (1.0,)):
                         _encode_slot_to_gif(
                             inputs, fc, map_lbl, out_path,
                             fps=attempt_fps, max_colors=96, dither="bayer:bayer_scale=2",
@@ -961,6 +946,8 @@ def render_showcase(
                         )
                         if out_path.stat().st_size <= max_bytes:
                             slot_fitted = True
+                            if scale_f == 1.0:
+                                break
                             warnings.append(
                                 f"Слот «{slot.label}» был автоматически уменьшен ({int(scale_f*100)}%) для попадания в лимит {req.max_file_mb} МБ."
                             )

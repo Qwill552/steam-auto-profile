@@ -39,9 +39,9 @@ class SlotAssignment(BaseModel):
 class BackgroundConfig(BaseModel):
     enabled: bool = False
     asset_id: Optional[str] = None
-    # Смещение фона профиля Steam (1920px база): showcase_x (обычно 497..508), showcase_y (обычно 256..272)
-    showcase_x: float = 502.0
-    showcase_y: float = 260.0
+    # Первая витрина иллюстраций на фоне шириной 1920 px.
+    showcase_x: float = 495.0
+    showcase_y: float = 256.0
     bg_scale: float = 1.0
     # Что делать с зазором между 506 и 100 в превью/рендере уже зашито в геометрию слотов
 
@@ -60,6 +60,7 @@ class RenderRequest(BaseModel):
     # Контент
     background: BackgroundConfig = Field(default_factory=BackgroundConfig)
     unified_media: Optional[OverlayTransform] = None
+    layers: List[OverlayTransform] = Field(default_factory=list)
     slot_media: Dict[str, SlotAssignment] = Field(default_factory=dict)
     # Экспорт и качество
     output_format: Literal["auto", "gif", "png"] = "auto"

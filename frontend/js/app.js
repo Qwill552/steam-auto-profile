@@ -28,10 +28,6 @@ const state = {
     enabled: false,
     asset: null,
     mediaEl: null,
-    showcaseX: 494,
-    showcaseY: 280,
-    bgScale: 1.0,
-    pendingAsset: null,
   },
 
   avatar: {
@@ -45,21 +41,10 @@ const state = {
     selectedCatalogUrl: "",
   },
 
-  unified: {
-    asset: null,
-    mediaEl: null,
-    x: 0,
-    y: 0,
-    scale: 1.0,
-    rotation: 0,
-    trimStart: 0,
-    trimEnd: 5,
-    loopMode: "direct",
-    crossfadeSec: 0.5,
-    fxShadow: 0,
-    fxShadowColor: "#000000",
-    fxGlow: 0,
-    fxGlowColor: "#67c1f5",
+  layers: [],
+  activeLayer: 0,
+  get unified() {
+    return this.layers[this.activeLayer] || { asset: null };
   },
 
   slots: {},
@@ -141,6 +126,10 @@ const els = {
   unifiedEmptyDrop: document.getElementById("unified-empty-drop"),
   stepBgBlock: document.getElementById("step-bg-block"),
   unifiedDropText: document.getElementById("unified-drop-text"),
+  layerTools: document.getElementById("layer-tools"),
+  layerList: document.getElementById("layer-list"),
+  layerUp: document.getElementById("layer-up"),
+  layerDown: document.getElementById("layer-down"),
   fileUnifiedUpload: document.getElementById("file-unified-upload"),
   fileSlotUpload: document.getElementById("file-slot-upload"),
   fileStageBg: document.getElementById("file-stage-bg"),
@@ -455,9 +444,9 @@ function getActiveGeometry() {
   if (p.id === "featured_1") {
     return {
       ...p,
-      totalWidth: 630,
+      totalWidth: p.total_width,
       height: h,
-      slots: [{ id: "main", label: "630 px", x: 0, y: 0, width: 630, height: h }],
+      slots: [{ ...p.slots[0], height: h }],
     };
   }
   if (p.id === "artwork_2") {
@@ -496,38 +485,22 @@ async function uploadMediaFile(file) {
   return data;
 }
 
-function getLiveBgAlign() {
-  const bgEl = state.bg.asset?.media_kind === "video" ? els.bgVideoEl : els.bgImgEl;
-  if (!state.bg.enabled || !state.bg.asset || !bgEl || bgEl.classList.contains("hidden")) {
-    return {
-      scaledW: 1920,
-      scaledH: 1080,
-      offsetX: state.bg.showcaseX,
-      offsetY: state.bg.showcaseY,
-    };
-  }
-  const bgRect = bgEl.getBoundingClientRect();
-  const cvRect = els.previewCanvas.getBoundingClientRect();
-  if (bgRect.width > 10 && cvRect.width > 10) {
-    const ratio = 1920 / bgRect.width;
-    const ox = (cvRect.left - bgRect.left) * ratio;
-    const oy = (cvRect.top - bgRect.top) * ratio;
-    const sh = 1920 * (state.bg.asset.height / Math.max(1, state.bg.asset.width));
-    state.bg.showcaseX = Math.round(ox);
-    state.bg.showcaseY = Math.round(oy);
-    return { scaledW: 1920, scaledH: sh, offsetX: ox, offsetY: oy };
-  }
+function getBackgroundGeometry() {
+  const asset = state.bg.asset;
+  // Первая витрина Steam: центр фона − 465, шапка 224 + 16 + 15 + рамка 1.
+  // Размер окна, прокрутка и переносы текста в редакторе не влияют на экспорт.
+  const artwork = state.presets[state.currentPresetId]?.category === "artwork";
   return {
     scaledW: 1920,
-    scaledH: 1920 * (state.bg.asset.height / Math.max(1, state.bg.asset.width)),
-    offsetX: state.bg.showcaseX,
-    offsetY: state.bg.showcaseY,
+    scaledH: asset ? Math.round(1920 * asset.height / asset.width) : 1080,
+    offsetX: artwork ? 495 : 494 + Math.max(0, Math.round((632 - getActiveGeometry().totalWidth) / 2)),
+    offsetY: artwork ? 256 : 295,
   };
 }
 
 function getBgBottomHeightLimit() {
   if (!state.bg.enabled || !state.bg.asset) return null;
-  const align = getLiveBgAlign();
+  const align = getBackgroundGeometry();
   return Math.max(200, Math.round(align.scaledH - align.offsetY));
 }
 
@@ -537,9 +510,11 @@ function autoAdjustHeightForContent(asset) {
   if (!geom) return;
 
   const bgBottom = getBgBottomHeightLimit();
-  const maxBgH = bgBottom ? Math.min(960, Math.max(360, bgBottom - 16)) : 960;
+  const maxBgH = bgBottom ? Math.min(1400, bgBottom) : 960;
 
-  if (asset) {
+  if (bgBottom && geom.prefers_background) {
+    state.height = maxBgH;
+  } else if (asset) {
     const naturalH = Math.round(geom.totalWidth * (asset.height / Math.max(1, asset.width)));
     if (state.bg.enabled && state.bg.asset) {
       state.height = Math.max(320, Math.min(maxBgH, naturalH));
@@ -566,7 +541,7 @@ function fitUnifiedToShowcase() {
 
 function promoteUnifiedToSlotsIfNeeded() {
   const geom = getActiveGeometry();
-  if (!geom || !state.unified.asset) return;
+  if (!geom || state.layers.length !== 1) return;
   const alreadyHasAny = geom.slots.some((s) => Boolean(state.slots[s.id]?.asset));
   if (alreadyHasAny) return;
 
@@ -1014,16 +989,12 @@ function selectPreset(presetId) {
     state.compositionMode = "unified";
   }
 
-  autoAdjustHeightForContent(state.unified.asset);
+  autoAdjustHeightForContent(state.layers[0]?.asset);
 
   els.wrapWorkshopW.classList.toggle("hidden", presetId !== "workshop_5");
 
   els.showcaseTitle.textContent = p.title;
   state.activeSlotId = p.slots[0]?.id || "main";
-
-  if (state.unified.asset) {
-    fitUnifiedToShowcase();
-  }
 
   renderPresetTabs();
   syncModeUI();
@@ -1042,7 +1013,7 @@ function syncModeUI() {
 }
 
 function getCurrentEditableMediaObj() {
-  if (state.compositionMode === "unified") return state.unified;
+  if (state.compositionMode === "unified") return state.layers[state.activeLayer];
   return state.slots[state.activeSlotId] || null;
 }
 
@@ -1055,6 +1026,7 @@ function syncFloatingBar() {
 
   if (hasMedia) {
     const pct = Math.round((item.scale || 1) * 100);
+    els.rangeActiveScale.max = Math.max(400, pct);
     els.rangeActiveScale.value = pct;
     els.lblScalePct.textContent = pct;
 
@@ -1085,7 +1057,8 @@ function syncFloatingBar() {
   }
 
   const isAnim = Boolean(item?.asset?.is_animated);
-  els.btnTogglePlay.classList.toggle("hidden", !isAnim && !bgAnim);
+  const animLayer = state.compositionMode === "unified" && state.layers.some(l => l.asset.is_animated);
+  els.btnTogglePlay.classList.toggle("hidden", !isAnim && !bgAnim && !animLayer);
   els.fbarAnimDivider.classList.toggle("hidden", !isAnim);
   els.fbarAnimGroup.classList.toggle("hidden", !isAnim);
 
@@ -1358,6 +1331,8 @@ function layoutShowcaseDOM(snapNote = "") {
   els.previewCanvas.style.width = `${dispW}px`;
   els.previewCanvas.style.height = `${dispH}px`;
 
+  els.showcaseStage.classList.toggle("artwork", geom.category === "artwork");
+  syncLayerTools();
   const isUnified = state.compositionMode === "unified";
   const hasBg = Boolean(state.bg.enabled && state.bg.asset);
   const hasUnifiedAsset = Boolean(state.unified.asset);
@@ -1483,27 +1458,11 @@ function drawPreviewFrame(now) {
     return;
   }
 
-  if (state.unified.bakedLoopEl?._tickGif) {
-    state.unified.bakedLoopEl._tickGif(
-      now,
-      0,
-      state.unified.bakedLoopEl._totalSec || 5,
-      "direct",
-      0.5
-    );
-  } else if (state.unified.mediaEl?._tickGif) {
-    state.unified.mediaEl._tickGif(
-      now,
-      state.unified.trimStart,
-      state.unified.trimEnd,
-      state.unified.loopMode,
-      state.unified.crossfadeSec
-    );
-  }
   if (state.bg.mediaEl?._tickGif) {
     state.bg.mediaEl._tickGif(now, 0, state.bg.asset?.duration || 10, "direct", 0.5);
   }
-  Object.values(state.slots).forEach((s) => {
+  const visible = state.compositionMode === "unified" ? state.layers : Object.values(state.slots);
+  visible.forEach((s) => {
     if (s.bakedLoopEl?._tickGif) {
       s.bakedLoopEl._tickGif(now, 0, s.bakedLoopEl._totalSec || 5, "direct", 0.5);
     } else if (s.mediaEl?._tickGif) {
@@ -1514,10 +1473,13 @@ function drawPreviewFrame(now) {
   const ctx = els.previewCanvas.getContext("2d");
   ctx.clearRect(0, 0, geom.totalWidth, geom.height);
 
-  const align = getLiveBgAlign();
+  const align = getBackgroundGeometry();
 
   const drawBgInRect = (targetX, targetY, srcOffsetX, srcOffsetY) => {
     if (!state.bg.enabled || !state.bg.mediaEl || !state.bg.asset) return;
+    if (state.bg.mediaEl.tagName === "VIDEO" && state.bg.mediaEl.readyState < 2) return;
+    ctx.fillStyle = "#1b2838";
+    ctx.fillRect(0, 0, geom.totalWidth, geom.height);
     const drawX = targetX - (align.offsetX + srcOffsetX);
     const drawY = targetY - (align.offsetY + srcOffsetY);
     ctx.drawImage(state.bg.mediaEl, drawX, drawY, align.scaledW, align.scaledH);
@@ -1525,27 +1487,27 @@ function drawPreviewFrame(now) {
 
   if (state.compositionMode === "unified") {
     drawBgInRect(0, 0, 0, 0);
-    const drawEl = state.unified.bakedLoopEl || state.unified.mediaEl;
-    if (drawEl && state.unified.asset) {
-      const w = state.unified.asset.width * state.unified.scale;
-      const h = state.unified.asset.height * state.unified.scale;
+    for (const layer of state.layers) {
+      const drawEl = layer.bakedLoopEl || layer.mediaEl;
+      const w = layer.asset.width * layer.scale;
+      const h = layer.asset.height * layer.scale;
       ctx.save();
-      ctx.translate(state.unified.x + w / 2, state.unified.y + h / 2);
-      ctx.rotate((state.unified.rotation * Math.PI) / 180);
+      ctx.translate(layer.x + w / 2, layer.y + h / 2);
+      ctx.rotate((layer.rotation * Math.PI) / 180);
       drawLayerWithFx(
         ctx,
         () => {
-          if (state.unified.bakedLoopEl) {
+          if (layer.bakedLoopEl) {
             if (drawEl.tagName === "VIDEO") {
               if (state.isPlaying && drawEl.paused) drawEl.play().catch(() => {});
               if (!state.isPlaying && !drawEl.paused) drawEl.pause();
             }
             ctx.drawImage(drawEl, -w / 2, -h / 2, w, h);
           } else {
-            drawLoopingMediaFrame(ctx, drawEl, -w / 2, -h / 2, w, h, now, state.unified);
+            drawLoopingMediaFrame(ctx, drawEl, -w / 2, -h / 2, w, h, now, layer);
           }
         },
-        state.unified
+        layer
       );
       ctx.restore();
     }
@@ -1697,6 +1659,15 @@ function computeUnifiedSnap(rawX, rawY, drawnW, drawnH, geom) {
   return { x: bestX, y: bestY };
 }
 
+function setMediaScale(item, scale) {
+  if (!item?.asset) return;
+  if (state.compositionMode === "unified") {
+    item.x += item.asset.width * (item.scale - scale) / 2;
+    item.y += item.asset.height * (item.scale - scale) / 2;
+  }
+  item.scale = scale;
+}
+
 function setupDirectManipulation() {
   let dragging = false;
   let lastClientX = 0;
@@ -1776,7 +1747,7 @@ function setupDirectManipulation() {
     if (!item?.asset) return;
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.05 : 0.95;
-    item.scale = Math.max(0.15, Math.min(4, (item.scale || 1) * factor));
+    setMediaScale(item, Math.max(0.01, Math.min(Math.max(4, item.scale), item.scale * factor)));
     syncFloatingBar();
   };
   els.previewCanvas.addEventListener("wheel", handleWheel, { passive: false });
@@ -1827,24 +1798,68 @@ function setupDirectManipulation() {
 }
 
 // ---------------- INTERACTIONS ----------------
-async function handleUnifiedFile(file) {
-  try {
-    const asset = await uploadMediaFile(file);
-    state.unified.asset = asset;
-    state.unified.mediaEl = await createPreviewMediaEl(asset);
-    state.unified.bakedLoopEl = null;
-    state.unified._bakedKey = "";
-    state.unified.trimStart = 0;
-    state.unified.trimEnd = Math.min(asset.duration || 5, 6);
+function syncLayerTools() {
+  const unified = state.compositionMode === "unified";
+  els.layerTools.classList.toggle("hidden", !unified);
+  els.btnClearMedia.textContent = unified ? "Удалить слой" : "Очистить";
+  els.btnClearMedia.disabled = unified && !state.layers.length;
+  els.btnFitOverlay.disabled = !state.layers.length;
+  els.layerList.replaceChildren(...state.layers.map((layer, i) =>
+    new Option(`${i + 1}. ${layer.asset.filename}`, i)
+  ).reverse());
+  els.layerList.value = state.activeLayer;
+  els.layerList.classList.toggle("hidden", !state.layers.length);
+  els.layerDown.disabled = state.activeLayer === 0;
+  els.layerUp.disabled = state.activeLayer >= state.layers.length - 1;
+}
 
-    state.heightCustomizedByUser = false;
-    autoAdjustHeightForContent(asset);
-    fitUnifiedToShowcase();
-    layoutShowcaseDOM();
-    syncFloatingBar();
-    scheduleBakedLoopPreview(state.unified, true);
-  } catch (err) {
-    alert(err.message);
+function moveLayer(delta) {
+  const index = state.activeLayer + delta;
+  if (!state.layers[index]) return;
+  const [layer] = state.layers.splice(state.activeLayer, 1);
+  state.layers.splice(index, 0, layer);
+  state.activeLayer = index;
+  syncLayerTools();
+}
+
+async function addLayers(files) {
+  for (const file of Array.from(files)) {
+    try {
+      const asset = await uploadMediaFile(file);
+      const mediaEl = await createPreviewMediaEl(asset);
+      if (!mediaEl) throw new Error("Не удалось открыть " + file.name);
+      const layer = {
+        asset, mediaEl, rotation: 0, trimStart: 0, trimEnd: Math.min(asset.duration || 5, 6),
+        loopMode: "direct", crossfadeSec: 0.5, fxShadow: 0, fxGlow: 0,
+        fxShadowColor: "#000000", fxGlowColor: "#67c1f5",
+      };
+      if (!state.layers.length) autoAdjustHeightForContent(asset);
+      const geom = getActiveGeometry();
+      // Дополнительный слой помещается целиком, не перекрывая весь холст.
+      const ratio = state.layers.length ? 0.65 : 1;
+      layer.scale = ratio * Math.min(geom.totalWidth / asset.width, geom.height / asset.height);
+      layer.x = Math.round((geom.totalWidth - asset.width * layer.scale) / 2);
+      layer.y = Math.round((geom.height - asset.height * layer.scale) / 2);
+      state.activeLayer = state.layers.push(layer) - 1;
+      layoutShowcaseDOM();
+      syncFloatingBar();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+}
+
+async function fillSlots(slotId, files) {
+  const slots = getActiveGeometry().slots;
+  const start = slots.findIndex(s => s.id === slotId);
+  if (start < 0) return;
+  const batch = Array.from(files);
+  for (const [i, file] of batch.entries()) {
+    if (!slots[start + i]) {
+      alert("Не хватило слотов для файлов: " + batch.slice(i).map(f => f.name).join(", "));
+      break;
+    }
+    await handleSlotFile(slots[start + i].id, file);
   }
 }
 
@@ -2088,23 +2103,25 @@ function closeBgModal() {
 async function applyBackgroundAsset(asset, labelText) {
   state.bg.asset = asset;
   state.bg.enabled = true;
-  state.heightCustomizedByUser = false;
   els.bgStatus.textContent = `${labelText || asset.filename} (${asset.width}×${asset.height})`;
 
-  state.bg.mediaEl = await createPreviewMediaEl(asset);
+  els.bgVideoEl.pause();
   if (asset.media_kind === "video") {
+    state.bg.mediaEl = els.bgVideoEl;
+    els.bgVideoEl.autoplay = state.isPlaying;
     els.bgVideoEl.src = asset.preview_url;
     els.bgVideoEl.classList.remove("hidden");
     els.bgImgEl.classList.add("hidden");
   } else {
+    state.bg.mediaEl = await createPreviewMediaEl(asset);
     els.bgImgEl.src = asset.preview_url;
     els.bgImgEl.classList.remove("hidden");
     els.bgVideoEl.classList.add("hidden");
   }
 
   requestAnimationFrame(() => {
-    autoAdjustHeightForContent(state.unified.asset);
-    if (state.unified.asset) fitUnifiedToShowcase();
+    autoAdjustHeightForContent(state.layers[0]?.asset);
+
     layoutShowcaseDOM();
     syncFloatingBar();
   });
@@ -2113,6 +2130,7 @@ async function applyBackgroundAsset(asset, labelText) {
 function clearBackgroundAsset() {
   state.bg.enabled = false;
   state.bg.asset = null;
+  els.bgVideoEl.pause();
   state.bg.mediaEl = null;
   state.bg.pendingAsset = null;
   els.bgImgEl.classList.add("hidden");
@@ -2360,7 +2378,7 @@ async function startRenderJob(outputDir) {
     localStorage.setItem("sap_last_output_dir", outputDir);
   }
 
-  const align = getLiveBgAlign();
+  const align = getBackgroundGeometry();
   const payload = {
     preset_id: state.currentPresetId,
     composition_mode: state.compositionMode,
@@ -2373,24 +2391,21 @@ async function startRenderJob(outputDir) {
       showcase_y: Number(Math.round(align.offsetY)),
       bg_scale: 1.0,
     },
-    unified_media:
-      state.compositionMode === "unified" && state.unified.asset
-        ? {
-            asset_id: state.unified.asset.asset_id,
-            x: state.unified.x,
-            y: state.unified.y,
-            scale: state.unified.scale,
-            rotation: state.unified.rotation,
-            trim_start: Number(state.unified.trimStart || 0),
-            trim_end: Number(state.unified.trimEnd || 5),
-            loop_mode: state.unified.loopMode || "direct",
-            crossfade_sec: Number(state.unified.crossfadeSec ?? 0.5),
-            fx_shadow: Number(state.unified.fxShadow || 0),
-            fx_shadow_color: state.unified.fxShadowColor || "#000000",
-            fx_glow: Number(state.unified.fxGlow || 0),
-            fx_glow_color: state.unified.fxGlowColor || "#67c1f5",
-          }
-        : null,
+    layers: state.compositionMode === "unified" ? state.layers.map(layer => ({
+      asset_id: layer.asset.asset_id,
+      x: layer.x,
+      y: layer.y,
+      scale: layer.scale,
+      rotation: layer.rotation,
+      trim_start: Number(layer.trimStart || 0),
+      trim_end: Number(layer.trimEnd || 5),
+      loop_mode: layer.loopMode || "direct",
+      crossfade_sec: Number(layer.crossfadeSec ?? 0.5),
+      fx_shadow: Number(layer.fxShadow || 0),
+      fx_shadow_color: layer.fxShadowColor || "#000000",
+      fx_glow: Number(layer.fxGlow || 0),
+      fx_glow_color: layer.fxGlowColor || "#67c1f5",
+    })) : [],
     slot_media: {},
     output_format: els.selectFormat.value,
     fps: Number(els.numFps.value),
@@ -2884,9 +2899,9 @@ function setupDragAndDrop() {
       if (!file) return;
 
       if (state.compositionMode === "unified") {
-        handleUnifiedFile(file);
+        addLayers(e.dataTransfer.files);
       } else if (targetSlotEl?.dataset.slotId) {
-        handleSlotFile(targetSlotEl.dataset.slotId, file);
+        fillSlots(targetSlotEl.dataset.slotId, e.dataTransfer.files);
       }
     });
   }
@@ -3202,16 +3217,28 @@ function bindEvents() {
     };
   });
 
+  document.getElementById("add-layer").onclick = () => els.fileUnifiedUpload.click();
+  els.layerList.onchange = () => {
+    state.activeLayer = Number(els.layerList.value);
+    syncLayerTools();
+    syncFloatingBar();
+  };
+  els.layerDown.onclick = () => moveLayer(-1);
+  els.layerUp.onclick = () => moveLayer(1);
   els.btnFitOverlay.onclick = () => {
     fitUnifiedToShowcase();
     layoutShowcaseDOM();
   };
   els.btnClearMedia.onclick = () => {
     if (state.compositionMode === "unified") {
-      state.unified.asset = null;
-      state.unified.mediaEl = null;
-      state.unified.bakedLoopEl = null;
-      state.unified._bakedKey = "";
+      const [removed] = state.layers.splice(state.activeLayer, 1);
+      if (!removed) return;
+      clearTimeout(removed._bakeTimer);
+      removed.mediaEl.pause?.();
+      removed.mediaEl._dual?.active.pause();
+      removed.mediaEl._dual?.standby.pause();
+      removed.bakedLoopEl?.pause?.();
+      state.activeLayer = Math.max(0, Math.min(state.activeLayer, state.layers.length - 1));
     } else {
       delete state.slots[state.activeSlotId];
     }
@@ -3226,12 +3253,12 @@ function bindEvents() {
   });
 
   els.fileUnifiedUpload.onchange = (e) => {
-    if (e.target.files?.[0]) handleUnifiedFile(e.target.files[0]);
+    addLayers(e.target.files);
     e.target.value = "";
   };
 
   els.fileSlotUpload.onchange = (e) => {
-    if (e.target.files?.[0]) handleSlotFile(state.activeSlotId, e.target.files[0]);
+    fillSlots(state.activeSlotId, e.target.files);
     e.target.value = "";
   };
 
@@ -3241,9 +3268,7 @@ function bindEvents() {
     state.isPlaying = !state.isPlaying;
     els.btnTogglePlay.textContent = state.isPlaying ? "⏸" : "▶";
     [
-      state.bg.mediaEl,
-      state.unified.mediaEl,
-      state.unified.bakedLoopEl,
+      ...state.layers.flatMap((s) => [s.mediaEl, s.bakedLoopEl]),
       ...Object.values(state.slots).flatMap((s) => [s.mediaEl, s.bakedLoopEl]),
     ].forEach((el) => {
       if (el?.tagName === "VIDEO") {
@@ -3265,7 +3290,7 @@ function bindEvents() {
   els.rangeActiveScale.oninput = () => {
     const item = getCurrentEditableMediaObj();
     if (!item) return;
-    item.scale = Number(els.rangeActiveScale.value) / 100;
+    setMediaScale(item, Number(els.rangeActiveScale.value) / 100);
     els.lblScalePct.textContent = els.rangeActiveScale.value;
   };
   els.rangeActiveRot.oninput = () => {

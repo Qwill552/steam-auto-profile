@@ -571,7 +571,7 @@ body.hub-theme-teto .hub-theme-ico.ico-miku {
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: max(100%, 1920px);
+  width: 1920px;
   height: auto;
   max-width: none;
   display: block;
@@ -853,7 +853,22 @@ body.hub-theme-teto .hub-theme-ico.ico-miku {
   border-top-right-radius: 3px;
 }
 
-.showcase-header-actions { display: flex; align-items: center; gap: 6px; }
+/* Панель редактора находится вне профиля и не смещает витрину. */
+.editor-tools, .showcase-header-actions, #layer-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.editor-tools {
+  position: sticky; top: 44px; z-index: 149;
+  justify-content: center; gap: 14px; background: #171d25; color: #c5c3c0;
+  padding: 7px 12px; font-size: 13px;
+}
+.editor-tools:has(+ #editor-view.hidden) { display: none; }
+#layer-list { width: 165px; padding: 3px; font-size: 12px; }
+#layer-tools button:disabled { opacity: 0.4; cursor: default; }
+#showcase-card .profile_customization_block { padding-top: 55px; }
+#showcase-card .profile_customization_block:has(.artwork) { padding-top: 16px; }
+.showcase-stage.artwork { justify-content: flex-start; padding-left: 1px; }
+.showcase-stage.artwork .slots-dom-layer { left: 1px; transform: none; }
 .steam-seg { display: inline-flex; background: rgba(0, 0, 0, 0.35); border-radius: 2px; padding: 2px; }
 .steam-seg button { border: 0; background: transparent; color: #8f98a0; font-size: 11px; padding: 3px 8px; cursor: pointer; }
 .steam-seg button.active { background: rgba(103, 193, 245, 0.22); color: #67c1f5; }
